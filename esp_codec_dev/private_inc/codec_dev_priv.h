@@ -22,6 +22,7 @@ extern "C" {
 #endif  /* __cplusplus */
 
 #define CODEC_DEV_ORDER_TABLE_UNLOADED  (-1)
+#define CODEC_DEV_VOL_TRANSITION_MS     (50)
 
 /**
  * @brief  Internal codec device instance
@@ -105,8 +106,12 @@ int codec_dev_apply_sysclk(codec_dev_t *dev);
  * @brief  Re-apply cached volume, gain, and mute after a format change
  *
  * @param[in]  dev  Codec device instance
+ *
+ * @return
+ *       - ESP_CODEC_DEV_OK  On success (optional unsupported controls ignored)
+ *       - Other             First hardware/driver error encountered
  */
-void codec_dev_apply_vol_mute(codec_dev_t *dev);
+int codec_dev_apply_vol_mute(codec_dev_t *dev);
 
 #ifdef __cplusplus
 }

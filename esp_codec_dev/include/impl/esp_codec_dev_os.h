@@ -29,7 +29,7 @@ esp_codec_dev_mutex_handle_t esp_codec_dev_mutex_create(void);
  * @brief  Lock mutex for codec device
  *
  * @param[in]  mutex       Mutex handle
- * @param[in]  timeout_ms  Wait timeout for mutex (unit ms)
+ * @param[in]  timeout_ms  Wait timeout for mutex (unit ms; negative waits indefinitely)
  *
  * @return
  *       - 0       On success

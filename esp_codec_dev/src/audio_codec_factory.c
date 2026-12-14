@@ -22,6 +22,10 @@ static const char *TAG = "ADEV_CODEC_FACTORY";
 #define DEFINE_CODEC_BUILD_CHIP_CFG_BEGIN(codec_name)                                \
     _Static_assert(sizeof(CODEC_CFG_TYPE(codec_name)) != sizeof(audio_codec_cfg_t),  \
                    #codec_name " chip cfg size collides with audio_codec_cfg_t");    \
+    static const audio_codec_if_t *codec_name##_factory_create(void *cfg)            \
+    {                                                                                \
+        return CODEC_NEW_FUNC(codec_name)((CODEC_CFG_TYPE(codec_name) *)cfg);        \
+    }                                                                                \
     static void CODEC_BUILD_CHIP_CFG_FUNC(codec_name)(const audio_codec_cfg_t *src,  \
                                                       void *chip_cfg)                \
     {                                                                                \
@@ -145,11 +149,11 @@ DEFINE_CODEC_BUILD_CHIP_CFG_BEGIN(dummy)
 DEFINE_CODEC_BUILD_CHIP_CFG_END()
 #endif  /* CONFIG_CODEC_DUMMY_SUPPORT */
 
-#define CODEC_REGISTRY_ENTRY(codec_name)  {                           \
-    #codec_name,                                                      \
-    (const audio_codec_if_t *(*)(void *))CODEC_NEW_FUNC(codec_name),  \
-    sizeof(CODEC_CFG_TYPE(codec_name)),                               \
-    CODEC_BUILD_CHIP_CFG_FUNC(codec_name),                            \
+#define CODEC_REGISTRY_ENTRY(codec_name)  {  \
+    #codec_name,                             \
+    codec_name##_factory_create,             \
+    sizeof(CODEC_CFG_TYPE(codec_name)),      \
+    CODEC_BUILD_CHIP_CFG_FUNC(codec_name),   \
 }
 
 static const audio_codec_desc_t s_codec_registry[] = {

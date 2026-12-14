@@ -224,11 +224,16 @@ static int es8156_enable(const audio_codec_if_t *h, bool enable)
     if (enable) {
         ret = es8156_start(codec);
         es8156_pa_power(codec, ES_PA_ENABLE);
-        es8156_set_mute(h, 0, false);
+        ret |= es8156_set_mute(h, 0, false);
+        if (ret != ESP_CODEC_DEV_OK) {
+            es8156_pa_power(codec, ES_PA_DISABLE);
+            (void)es8156_stop(codec);
+        }
     } else {
-        es8156_set_mute(h, 0, true);
+        ret |= es8156_set_mute(h, 0, true);
         es8156_pa_power(codec, ES_PA_DISABLE);
-        ret = es8156_stop(codec);
+        codec->enabled = false;
+        ret |= es8156_stop(codec);
     }
     if (ret == ESP_CODEC_DEV_OK) {
         codec->enabled = enable;

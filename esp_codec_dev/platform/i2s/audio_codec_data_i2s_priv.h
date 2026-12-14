@@ -34,16 +34,17 @@ typedef struct i2s_port_group_t i2s_port_group_t;
  *         resolve callback. All are cleared by resetting the stream state.
  */
 typedef struct {
-    void                        *handle;           /*!< Channel handle for TX or RX */
-    bool                         req_enable;       /*!< User explicitly requested enable */
-    uint8_t                      ext_ref_count;    /*!< Peer refs keeping this stream enabled */
-    i2s_data_t                  *peer_ref_target;  /*!< Instance this stream holds one peer ref on */
-    bool                         disable_pending;  /*!< Disable deferred until peer side can stop */
-    bool                         auto_paired;      /*!< Handle was auto-filled from its peer channel */
-    esp_codec_dev_sample_info_t  app_fs;           /*!< Last application format committed for this stream */
-    esp_codec_dev_bus_info_t     bus_info;         /*!< Last committed STD/TDM hardware bus;
-                                                        zero when no reliable committed bus exists */
-    esp_codec_dev_map_query_t    map_query;        /*!< Directional device-map query copy */
+    void                        *handle;             /*!< Channel handle for TX or RX */
+    bool                         req_enable;         /*!< User explicitly requested enable */
+    uint8_t                      ext_ref_count;      /*!< Peer refs keeping this stream enabled */
+    i2s_data_t                  *peer_ref_target;    /*!< Instance this stream holds one peer ref on */
+    bool                         peer_auto_enabled;  /*!< True when acquire_peer_ref enabled the peer master */
+    bool                         disable_pending;    /*!< Disable deferred until peer side can stop */
+    bool                         auto_paired;        /*!< Handle was auto-filled from its peer channel */
+    esp_codec_dev_sample_info_t  app_fs;             /*!< Last application format committed for this stream */
+    esp_codec_dev_bus_info_t     bus_info;           /*!< Last committed STD/TDM hardware bus;
+                                                          zero when no reliable committed bus exists */
+    esp_codec_dev_map_query_t    map_query;          /*!< Directional device-map query copy */
 } i2s_stream_state_t;
 
 /**

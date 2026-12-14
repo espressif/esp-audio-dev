@@ -512,15 +512,17 @@ static int _adc_data_set_fmt(const audio_codec_data_if_t *h, esp_codec_dev_type_
     }
 
     if (ret != ESP_OK) {
-        ESP_LOGW(TAG, "Set_fmt failed (%s), fallback to previous configuration",
-                 esp_err_to_name(ret));
-        esp_err_t rollback_ret = adc_apply_patterns(adc_data, old_active_idx, old_active_num, old_sample_rate_hz);
-        if (rollback_ret == ESP_OK) {
-            adc_data->out_bits = old_out_bits;
-            adc_data->current_sample_rate_hz = old_sample_rate_hz;
-            ESP_LOGW(TAG, "Fallback done: keep previous ADC format and channel settings");
-        } else {
-            ESP_LOGE(TAG, "Fallback to previous configuration failed (%s)", esp_err_to_name(rollback_ret));
+        if (old_active_num > 0 && old_sample_rate_hz > 0) {
+            ESP_LOGW(TAG, "Set_fmt failed (%s), fallback to previous configuration",
+                     esp_err_to_name(ret));
+            esp_err_t rollback_ret = adc_apply_patterns(adc_data, old_active_idx, old_active_num, old_sample_rate_hz);
+            if (rollback_ret == ESP_OK) {
+                adc_data->out_bits = old_out_bits;
+                adc_data->current_sample_rate_hz = old_sample_rate_hz;
+                ESP_LOGW(TAG, "Fallback done: keep previous ADC format and channel settings");
+            } else {
+                ESP_LOGE(TAG, "Fallback to previous configuration failed (%s)", esp_err_to_name(rollback_ret));
+            }
         }
     }
 

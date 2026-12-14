@@ -304,6 +304,8 @@ int esp_codec_dev_get_out_vol(esp_codec_dev_handle_t codec, int *volume);
  *
  * @note  Not needed when the codec supports hardware volume adjustment. If not provided, an
  *        internal software volume process handler is used instead.
+ * @note  Must be called while the output path is closed (before esp_codec_dev_open() or after
+ *        esp_codec_dev_close()).
  *
  * @param[in]  codec        Codec device handle
  * @param[in]  vol_handler  Software volume process interface
@@ -312,7 +314,7 @@ int esp_codec_dev_get_out_vol(esp_codec_dev_handle_t codec, int *volume);
  *       - ESP_CODEC_DEV_OK           Set volume handler success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
  *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support output mode
- *       - ESP_CODEC_DEV_WRONG_STATE  Driver not open yet
+ *       - ESP_CODEC_DEV_WRONG_STATE  Driver not open yet or output already open
  */
 int esp_codec_dev_set_vol_handler(esp_codec_dev_handle_t codec, const audio_codec_vol_if_t *vol_handler);
 
@@ -393,6 +395,9 @@ int esp_codec_dev_set_in_channel_gain(esp_codec_dev_handle_t codec, uint16_t cha
 
 /**
  * @brief  Get codec input gain
+ *
+ * @note  Returns the uniform input gain set via esp_codec_dev_set_in_gain(). Per-channel gains
+ *        applied through esp_codec_dev_set_in_channel_gain() are not tracked individually.
  *
  * @param[in]   codec     Codec device handle
  * @param[out]  db_value  Input gain to get
@@ -486,16 +491,23 @@ int esp_codec_dev_dump_reg(esp_codec_dev_handle_t codec);
 /**
  * @brief  Close codec device
  *
+ * @note  Callers must ensure concurrent read/write operations have stopped before calling
+ *        esp_codec_dev_close() or esp_codec_dev_delete().
+ *
  * @param[in]  codec  Codec device handle
  *
  * @return
  *       - ESP_CODEC_DEV_OK           Close success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
+ *       - Other                      First error returned while disabling codec or data interface
  */
 int esp_codec_dev_close(esp_codec_dev_handle_t codec);
 
 /**
  * @brief  Delete the specified codec device instance
+ *
+ * @note  Callers must ensure concurrent read/write operations have stopped before calling
+ *        esp_codec_dev_delete().
  *
  * @param[in]  codec  Codec device handle
  */

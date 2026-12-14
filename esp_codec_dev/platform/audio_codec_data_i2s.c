@@ -194,7 +194,7 @@ static int _i2s_data_enable_locked(i2s_data_t *i2s_data, bool is_playback, bool 
             return ret;
         }
         if (_should_keep_running(i2s_data, is_playback)) {
-            _clear_pending(i2s_data, is_playback);
+            _set_pending(i2s_data, is_playback);
             return ESP_CODEC_DEV_OK;
         }
         i2s_data_t *peer_data = i2s_data_port_group_find_peer(i2s_data->port_group, i2s_data, is_playback);
@@ -245,7 +245,14 @@ static int _i2s_data_enable(const audio_codec_data_if_t *h, esp_codec_dev_type_t
     }
     if (dev_type == ESP_CODEC_DEV_TYPE_IN_OUT) {
         int first_ret = _i2s_data_enable_locked(i2s_data, true, enable);
+        if (enable && first_ret != ESP_CODEC_DEV_OK) {
+            _i2s_data_unlock(i2s_data);
+            return first_ret;
+        }
         int second_ret = _i2s_data_enable_locked(i2s_data, false, enable);
+        if (enable && second_ret != ESP_CODEC_DEV_OK) {
+            (void)_i2s_data_enable_locked(i2s_data, true, false);
+        }
         ret = first_ret != ESP_CODEC_DEV_OK ? first_ret : second_ret;
     } else {
         bool is_playback = dev_type & ESP_CODEC_DEV_TYPE_OUT ? true : false;

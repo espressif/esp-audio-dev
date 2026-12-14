@@ -35,15 +35,8 @@ int esp_audio_hw_eq_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_hw_eq_cf
         ESP_LOGE(TAG, "EQ set_cfg is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = eq->set_cfg(&codec_if->hw_base, cfg);
@@ -72,15 +65,8 @@ int esp_audio_hw_eq_set_band_para(esp_codec_dev_handle_t dev, const esp_audio_hw
         ESP_LOGE(TAG, "EQ set_band_para is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = eq->set_band_para(&codec_if->hw_base, para, index);
@@ -109,15 +95,8 @@ int esp_audio_hw_eq_enable(esp_codec_dev_handle_t dev, bool enable)
         ESP_LOGE(TAG, "EQ enable is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = eq->enable(&codec_if->hw_base, enable);
@@ -146,15 +125,8 @@ int esp_audio_hw_eq_dump_info(esp_codec_dev_handle_t dev)
         ESP_LOGE(TAG, "EQ dump_info is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = eq->dump_info(&codec_if->hw_base);

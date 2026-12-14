@@ -11,6 +11,7 @@
 
 #include "audio_codec_ctrl_if.h"
 #include "audio_codec_data_if.h"
+#include "audio_codec_gpio_if.h"
 #include "audio_codec_if.h"
 #include "audio_hw_base.h"
 #include "es7210_adc.h"
@@ -18,6 +19,8 @@
 #include "es7243e_adc.h"
 #include "es8311_codec.h"
 #include "es8389_codec.h"
+#include "cjc8910_codec.h"
+#include "esp_codec_dev_defaults.h"
 
 #define TEST_CTRL_REG_COUNT              (256)
 #define TEST_ES8389_CLK_REG05            (0x05)
@@ -871,6 +874,134 @@ TEST_CASE("data if bus info query rejects invalid arguments", "[mock][bus_if]")
     test_data_if_get_bus_info_rejects_invalid_arguments();
 }
 
+typedef struct {
+    audio_codec_gpio_if_t  base;
+    int                    setup_count;
+    int                    set_count;
+    int16_t                last_pin;
+    bool                   pin_level[64];
+} test_mock_gpio_t;
+
+static int _mock_gpio_setup(int16_t gpio, audio_gpio_dir_t dir, audio_gpio_mode_t mode)
+{
+    (void)dir;
+    (void)mode;
+    return gpio >= 0 ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_INVALID_ARG;
+}
+
+static int _mock_gpio_set(int16_t gpio, bool high)
+{
+    (void)high;
+    return gpio >= 0 ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_INVALID_ARG;
+}
+
+static test_mock_gpio_t *s_mock_gpio_ctx;
+
+static int _tracked_gpio_setup(int16_t gpio, audio_gpio_dir_t dir, audio_gpio_mode_t mode)
+{
+    (void)dir;
+    (void)mode;
+    if (s_mock_gpio_ctx) {
+        s_mock_gpio_ctx->setup_count++;
+        s_mock_gpio_ctx->last_pin = gpio;
+    }
+    return _mock_gpio_setup(gpio, dir, mode);
+}
+
+static int _tracked_gpio_set(int16_t gpio, bool high)
+{
+    if (s_mock_gpio_ctx) {
+        s_mock_gpio_ctx->set_count++;
+        s_mock_gpio_ctx->last_pin = gpio;
+        if (gpio >= 0 && gpio < 64) {
+            s_mock_gpio_ctx->pin_level[gpio] = high;
+        }
+    }
+    return _mock_gpio_set(gpio, high);
+}
+
+static void test_es7243e_negative_gain_clamps_to_zero(void)
+{
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES7243E_CODEC_DEFAULT_ADDR);
+    es7243e_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+    };
+    const audio_codec_if_t *codec_if = es7243e_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec_if);
+
+    TEST_ESP_OK(codec_if->adc_if->ops.set_vol(codec_if, 0x03, -3.0f));
+    TEST_ASSERT_EQUAL_HEX8(0x10, ctrl.reg[0x20]);
+    TEST_ASSERT_EQUAL_HEX8(0x10, ctrl.reg[0x21]);
+
+    audio_codec_delete_codec_if(codec_if);
+}
+
+static int _es8311_fail_mute_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len, void *data, int data_len)
+{
+    if (reg == 0x31) {
+        return ESP_CODEC_DEV_WRITE_FAIL;
+    }
+    return test_codec_ctrl_write_reg(ctrl, reg, reg_len, data, data_len);
+}
+
+static void test_es8311_pa_setup_after_adc_and_enable_failure(void)
+{
+    test_mock_gpio_t gpio = {0};
+    gpio.base.setup = _tracked_gpio_setup;
+    gpio.base.set = _tracked_gpio_set;
+    gpio.pin_level[5] = true;
+    s_mock_gpio_ctx = &gpio;
+
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES8311_CODEC_DEFAULT_ADDR);
+    es8311_codec_cfg_t adc_cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .pa_cfg = {.pa_pin = -1, .pa_active_low = false},
+    };
+    const audio_codec_if_t *adc = es8311_codec_new(&adc_cfg);
+    TEST_ASSERT_NOT_NULL(adc);
+    TEST_ASSERT_EQUAL_INT(0, gpio.setup_count);
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+
+    /* Creating DAC instance after ADC must still initialize and disable PA */
+    es8311_codec_cfg_t dac_cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .pa_cfg = {.pa_pin = 5, .pa_active_low = false},
+    };
+    const audio_codec_if_t *dac = es8311_codec_new(&dac_cfg);
+    TEST_ASSERT_NOT_NULL(dac);
+    TEST_ASSERT_GREATER_THAN_INT(0, gpio.setup_count);
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+
+    TEST_ESP_OK(dac->dac_if->ops.enable(dac, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+
+    /* If unmute fails during dac enable on a fresh codec, PA must be disabled */
+    TEST_ESP_OK(dac->dac_if->ops.enable(dac, false));
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+    ctrl.base.write_reg = _es8311_fail_mute_write;
+    TEST_ASSERT_NOT_EQUAL(ESP_CODEC_DEV_OK, dac->dac_if->ops.enable(dac, true));
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+    ctrl.base.write_reg = test_codec_ctrl_write_reg;
+
+    audio_codec_delete_codec_if(dac);
+    audio_codec_delete_codec_if(adc);
+    s_mock_gpio_ctx = NULL;
+}
+
+TEST_CASE("es7243e - negative gain clamps register to zero", "[mock][bus_if][codec]")
+{
+    test_es7243e_negative_gain_clamps_to_zero();
+}
+
+TEST_CASE("es8311 - DAC instance sets up PA after ADC and enable failure disables PA", "[mock][bus_if][codec]")
+{
+    test_es8311_pa_setup_after_adc_and_enable_failure();
+}
+
 TEST_CASE("es7210 set_adc_label updates mask without partial writes", "[mock][bus_if][codec][adc_label]")
 {
     test_es7210_set_adc_label_updates_mask_without_partial_writes();
@@ -886,7 +1017,221 @@ TEST_CASE("es7243 set_adc_label works before first stream", "[mock][bus_if][code
     test_es7243_set_adc_label_before_first_stream();
 }
 
+static int _cjc8910_fail_mute_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len, void *data, int data_len)
+{
+    if (reg == 0x0A) {
+        return ESP_CODEC_DEV_WRITE_FAIL;
+    }
+    return test_codec_ctrl_write_reg(ctrl, reg, reg_len, data, data_len);
+}
+
+static void test_cjc8910_disable_failure_allows_reopen_recovery(void)
+{
+    test_mock_gpio_t gpio = {0};
+    gpio.base.setup = _tracked_gpio_setup;
+    gpio.base.set = _tracked_gpio_set;
+    s_mock_gpio_ctx = &gpio;
+
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, CJC8910_CODEC_DEFAULT_ADDR);
+    cjc8910_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .pa_cfg = {.pa_pin = 5, .pa_active_low = false},
+    };
+    const audio_codec_if_t *codec = cjc8910_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec);
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, ctrl.reg[0x0A] & (1 << 3));
+
+    /* Simulate mute register write failure during disable after PA was turned off */
+    ctrl.base.write_reg = _cjc8910_fail_mute_write;
+    TEST_ASSERT_NOT_EQUAL(ESP_CODEC_DEV_OK, codec->dac_if->ops.enable(codec, false));
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+
+    /* Once bus recovers, re-enabling must re-enable PA and clear mute */
+    ctrl.base.write_reg = test_codec_ctrl_write_reg;
+    ctrl.reg[0x0A] |= (1 << 3);
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+    TEST_ASSERT_EQUAL_HEX8(0x00, ctrl.reg[0x0A] & (1 << 3));
+
+    audio_codec_delete_codec_if(codec);
+    s_mock_gpio_ctx = NULL;
+}
+
 TEST_CASE("es7243e set_adc_label works before first stream", "[mock][bus_if][codec][adc_label]")
 {
     test_es7243e_set_adc_label_before_first_stream();
 }
+
+TEST_CASE("cjc8910 - disable mute failure still allows reopen to restore PA", "[mock][bus_if][codec]")
+{
+    test_cjc8910_disable_failure_allows_reopen_recovery();
+}
+
+#if CONFIG_CODEC_ES8156_SUPPORT
+static int _es8156_fail_mute_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len, void *data, int data_len)
+{
+    if (reg == 0x13) {
+        return ESP_CODEC_DEV_WRITE_FAIL;
+    }
+    return test_codec_ctrl_write_reg(ctrl, reg, reg_len, data, data_len);
+}
+
+static void test_es8156_disable_failure_allows_reopen_recovery(void)
+{
+    test_mock_gpio_t gpio = {0};
+    gpio.base.setup = _tracked_gpio_setup;
+    gpio.base.set = _tracked_gpio_set;
+    s_mock_gpio_ctx = &gpio;
+
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES8156_CODEC_DEFAULT_ADDR);
+    es8156_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .pa_cfg = {.pa_pin = 5, .pa_active_low = false},
+    };
+    const audio_codec_if_t *codec = es8156_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec);
+
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+
+    ctrl.base.write_reg = _es8156_fail_mute_write;
+    TEST_ASSERT_NOT_EQUAL(ESP_CODEC_DEV_OK, codec->dac_if->ops.enable(codec, false));
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+
+    ctrl.base.write_reg = test_codec_ctrl_write_reg;
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+
+    audio_codec_delete_codec_if(codec);
+    s_mock_gpio_ctx = NULL;
+}
+
+TEST_CASE("es8156 - disable mute failure still allows reopen to restore PA", "[mock][bus_if][codec]")
+{
+    test_es8156_disable_failure_allows_reopen_recovery();
+}
+#endif  /* CONFIG_CODEC_ES8156_SUPPORT */
+
+#if CONFIG_CODEC_ES8388_SUPPORT
+static int _es8388_fail_mute_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len, void *data, int data_len)
+{
+    if (reg == 0x19) {
+        return ESP_CODEC_DEV_WRITE_FAIL;
+    }
+    return test_codec_ctrl_write_reg(ctrl, reg, reg_len, data, data_len);
+}
+
+static void test_es8388_disable_failure_allows_reopen_recovery(void)
+{
+    test_mock_gpio_t gpio = {0};
+    gpio.base.setup = _tracked_gpio_setup;
+    gpio.base.set = _tracked_gpio_set;
+    s_mock_gpio_ctx = &gpio;
+
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES8388_CODEC_DEFAULT_ADDR);
+    es8388_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .pa_cfg = {.pa_pin = 5, .pa_active_low = false},
+    };
+    const audio_codec_if_t *codec = es8388_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec);
+
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+
+    ctrl.base.write_reg = _es8388_fail_mute_write;
+    TEST_ASSERT_NOT_EQUAL(ESP_CODEC_DEV_OK, codec->dac_if->ops.enable(codec, false));
+    TEST_ASSERT_FALSE(gpio.pin_level[5]);
+
+    ctrl.base.write_reg = test_codec_ctrl_write_reg;
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ASSERT_TRUE(gpio.pin_level[5]);
+
+    audio_codec_delete_codec_if(codec);
+    s_mock_gpio_ctx = NULL;
+}
+
+TEST_CASE("es8388 - disable mute failure still allows reopen to restore PA", "[mock][bus_if][codec]")
+{
+    test_es8388_disable_failure_allows_reopen_recovery();
+}
+#endif  /* CONFIG_CODEC_ES8388_SUPPORT */
+
+#if CONFIG_CODEC_AW88298_SUPPORT
+static uint16_t s_aw88298_regs[TEST_CTRL_REG_COUNT];
+
+static int _aw88298_fail_if_in_reset_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len,
+                                           void *data, int data_len)
+{
+    (void)ctrl;
+    (void)reg_len;
+    if (s_mock_gpio_ctx && s_mock_gpio_ctx->pin_level[6] == false) {
+        return ESP_CODEC_DEV_WRITE_FAIL;
+    }
+    if (data == NULL || reg < 0 || reg >= TEST_CTRL_REG_COUNT || data_len != 2) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    memcpy(&s_aw88298_regs[reg], data, sizeof(uint16_t));
+    return ESP_CODEC_DEV_OK;
+}
+
+static int _aw88298_fail_if_in_reset_read(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len,
+                                          void *data, int data_len)
+{
+    (void)ctrl;
+    (void)reg_len;
+    if (s_mock_gpio_ctx && s_mock_gpio_ctx->pin_level[6] == false) {
+        return ESP_CODEC_DEV_READ_FAIL;
+    }
+    if (data == NULL || reg < 0 || reg >= TEST_CTRL_REG_COUNT || data_len != 2) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    memcpy(data, &s_aw88298_regs[reg], sizeof(uint16_t));
+    return ESP_CODEC_DEV_OK;
+}
+
+static void test_aw88298_close_after_disable_with_reset_pin(void)
+{
+    memset(s_aw88298_regs, 0, sizeof(s_aw88298_regs));
+    test_mock_gpio_t gpio = {0};
+    gpio.base.setup = _tracked_gpio_setup;
+    gpio.base.set = _tracked_gpio_set;
+    s_mock_gpio_ctx = &gpio;
+
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, AW88298_CODEC_DEFAULT_ADDR);
+    ctrl.base.write_reg = _aw88298_fail_if_in_reset_write;
+    ctrl.base.read_reg = _aw88298_fail_if_in_reset_read;
+    aw88298_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .reset_cfg = {.reset_pin = 6, .reset_active_low = true},
+    };
+    const audio_codec_if_t *codec = aw88298_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec);
+    TEST_ASSERT_TRUE(gpio.pin_level[6]);
+
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
+    TEST_ESP_OK(codec->dac_if->ops.enable(codec, false));
+    TEST_ASSERT_FALSE(gpio.pin_level[6]);
+
+    TEST_ESP_OK(codec->hw_base.close(&codec->hw_base));
+    audio_codec_delete_codec_if(codec);
+    s_mock_gpio_ctx = NULL;
+}
+
+TEST_CASE("aw88298 - close after disable skips I2C stop while chip held in reset", "[mock][bus_if][codec]")
+{
+    test_aw88298_close_after_disable_with_reset_pin();
+}
+#endif  /* CONFIG_CODEC_AW88298_SUPPORT */

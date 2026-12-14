@@ -28,7 +28,8 @@ esp_codec_dev_mutex_handle_t esp_codec_dev_mutex_create(void)
 int esp_codec_dev_mutex_lock(esp_codec_dev_mutex_handle_t mutex, int timeout_ms)
 {
     ESP_RETURN_ON_FALSE(mutex, -1, TAG, "Invalid mutex");
-    if (xSemaphoreTake((SemaphoreHandle_t)mutex, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+    TickType_t ticks = (timeout_ms < 0) ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
+    if (xSemaphoreTake((SemaphoreHandle_t)mutex, ticks) != pdTRUE) {
         ESP_LOGE(TAG, "Fail to lock mutex, timeout_ms=%d", timeout_ms);
         return -1;
     }

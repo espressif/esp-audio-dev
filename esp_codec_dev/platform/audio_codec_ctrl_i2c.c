@@ -60,11 +60,16 @@ static bool _i2c_ctrl_is_open(const audio_codec_ctrl_if_t *ctrl)
 
 static int _i2c_master_read_reg(i2c_ctrl_t *i2c_ctrl, int addr, int addr_len, void *data, int data_len)
 {
+    if (addr_len < 0 || addr_len > 2 || data_len < 0 || (data_len > 0 && data == NULL) ||
+        (addr_len == 0 && data_len == 0)) {
+        ESP_LOGE(TAG, "I2C read failed: unsupported addr_len=%d data_len=%d", addr_len, data_len);
+        return ESP_CODEC_DEV_NOT_SUPPORT;
+    }
     uint8_t addr_data[2] = {0};
     if (addr_len > 1) {
         addr_data[0] = addr >> 8;
         addr_data[1] = addr & 0xff;
-    } else {
+    } else if (addr_len == 1) {
         addr_data[0] = addr & 0xff;
     }
     int ret = i2c_master_transmit_receive(i2c_ctrl->dev_handle, addr_data, addr_len, data, data_len, DEFAULT_I2C_TRANS_TIMEOUT);
@@ -77,29 +82,31 @@ static int _i2c_master_read_reg(i2c_ctrl_t *i2c_ctrl, int addr, int addr_len, vo
 
 static int _i2c_master_write_reg(i2c_ctrl_t *i2c_ctrl, int addr, int addr_len, void *data, int data_len)
 {
-    esp_err_t ret = ESP_CODEC_DEV_NOT_SUPPORT;
-    int len = addr_len + data_len;
-    if (len <= 4) {
-        // Not support write huge data
-        uint8_t write_data[4] = {0};
-        int i = 0;
-        if (addr_len > 1) {
-            write_data[i++] = addr >> 8;
-            write_data[i++] = addr & 0xff;
-        } else {
-            write_data[i++] = addr & 0xff;
-        }
-        uint8_t *w = (uint8_t *)data;
-        while (i < len) {
-            write_data[i++] = *(w++);
-        }
-        ret = i2c_master_transmit(i2c_ctrl->dev_handle, write_data, len, DEFAULT_I2C_TRANS_TIMEOUT);
+    if (addr_len < 0 || addr_len > 2 || data_len < 0 || data_len > 4 - addr_len ||
+        (data_len > 0 && data == NULL) || (addr_len + data_len) == 0) {
+        ESP_LOGE(TAG, "I2C write failed: unsupported addr_len=%d data_len=%d (max total 4)", addr_len, data_len);
+        return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    if (ret != 0) {
+    int len = addr_len + data_len;
+    uint8_t write_data[4] = {0};
+    int i = 0;
+    if (addr_len > 1) {
+        write_data[i++] = addr >> 8;
+        write_data[i++] = addr & 0xff;
+    } else if (addr_len == 1) {
+        write_data[i++] = addr & 0xff;
+    }
+    uint8_t *w = (uint8_t *)data;
+    while (i < len) {
+        write_data[i++] = *(w++);
+    }
+    esp_err_t ret = i2c_master_transmit(i2c_ctrl->dev_handle, write_data, len, DEFAULT_I2C_TRANS_TIMEOUT);
+    if (ret != ESP_OK) {
         ESP_LOGE(TAG, "I2C write failed: dev=0x%02x reg=0x%04x err=%s",
                  i2c_ctrl->addr, (unsigned)(addr & 0xFFFF), esp_err_to_name(ret));
+        return ESP_CODEC_DEV_WRITE_FAIL;
     }
-    return ret ? ESP_CODEC_DEV_WRITE_FAIL : ESP_CODEC_DEV_OK;
+    return ESP_CODEC_DEV_OK;
 }
 
 static int _i2c_ctrl_read_reg(const audio_codec_ctrl_if_t *ctrl, int addr, int addr_len, void *data, int data_len)
@@ -132,11 +139,18 @@ static int _i2c_ctrl_close(const audio_codec_ctrl_if_t *ctrl)
 {
     ESP_RETURN_ON_FALSE(ctrl, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle");
     i2c_ctrl_t *i2c_ctrl = (i2c_ctrl_t *)ctrl;
+    esp_err_t ret = ESP_OK;
     if (i2c_ctrl->dev_handle) {
-        i2c_master_bus_rm_device(i2c_ctrl->dev_handle);
+        ret = i2c_master_bus_rm_device(i2c_ctrl->dev_handle);
+        if (ret == ESP_OK) {
+            i2c_ctrl->dev_handle = NULL;
+        } else {
+            ESP_LOGE(TAG, "I2C remove device failed: dev=0x%02x err=%s",
+                     i2c_ctrl->addr, esp_err_to_name(ret));
+        }
     }
     i2c_ctrl->is_open = false;
-    return 0;
+    return (ret == ESP_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
 
 const audio_codec_ctrl_if_t *audio_codec_new_i2c_ctrl(audio_codec_i2c_cfg_t *i2c_cfg)

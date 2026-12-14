@@ -35,15 +35,8 @@ int esp_audio_hw_auto_mute_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_h
         ESP_LOGE(TAG, "Auto mute set_cfg is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = mute->set_auto_mute_cfg(&codec_if->hw_base, cfg);
@@ -72,15 +65,8 @@ int esp_audio_hw_auto_mute_enable(esp_codec_dev_handle_t dev, bool enable)
         ESP_LOGE(TAG, "Auto mute enable is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = mute->enable_auto_mute(&codec_if->hw_base, enable);
@@ -109,15 +95,8 @@ int esp_audio_hw_soft_mute_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_h
         ESP_LOGE(TAG, "Soft mute set_cfg is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = mute->set_soft_mute_cfg(&codec_if->hw_base, cfg);
@@ -146,15 +125,8 @@ int esp_audio_hw_soft_mute_enable(esp_codec_dev_handle_t dev, bool enable)
         ESP_LOGE(TAG, "Soft mute enable is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = mute->enable_soft_mute(&codec_if->hw_base, enable);

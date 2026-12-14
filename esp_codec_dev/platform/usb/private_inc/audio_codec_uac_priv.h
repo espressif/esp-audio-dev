@@ -103,9 +103,16 @@ esp_err_t audio_codec_uac_host_init(const esp_codec_dev_uac_cfg_t *cfg);
  *         only when the last reference is dropped.
  *
  * @return
- *       - ESP_CODEC_DEV_OK  On success
+ *       - ESP_OK  On success
  */
 esp_err_t audio_codec_uac_host_deinit(void);
+
+/**
+ * @brief  Release any device-role ownership held by a binding
+ *
+ * @param[in]  b  Binding being destroyed
+ */
+void audio_codec_uac_unbind(uac_binding_t *b);
 
 /**
  * @brief  Query capabilities for a binding and direction

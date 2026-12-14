@@ -33,6 +33,7 @@ typedef struct {
 } audio_codec_zl38063_t;
 
 static const char *TAG = "ZL38063";
+static const audio_codec_zl38063_t *s_active_zl38063;
 
 static inline uint16_t convert_endian(uint16_t v)
 {
@@ -159,13 +160,21 @@ static int zl38063_open(const audio_hw_base_t *h, void *cfg, int cfg_size)
     if (codec == NULL || codec_cfg == NULL || codec_cfg->ctrl_if == NULL || cfg_size != sizeof(zl38063_codec_cfg_t)) {
         return ESP_CODEC_DEV_INVALID_ARG;
     }
+    if (s_active_zl38063 != NULL && s_active_zl38063 != codec) {
+        ESP_LOGE(TAG, "ZL38063 driver only supports one active instance");
+        return ESP_CODEC_DEV_NOT_SUPPORT;
+    }
     memcpy(&codec->cfg, codec_cfg, sizeof(zl38063_codec_cfg_t));
     uint16_t status = 0;
+    s_active_zl38063 = codec;
     VprocSetCtrlIf((void *)codec->cfg.ctrl_if);
     zl38063_reset(codec, true);
     int ret = get_status(codec, &status);
     if (ret != 0) {
         ESP_LOGE(TAG, "Read status failed: ret=%d", ret);
+        zl38063_reset(codec, false);
+        VprocSetCtrlIf(NULL);
+        s_active_zl38063 = NULL;
         return ESP_CODEC_DEV_READ_FAIL;
     }
     if (status == 0) {
@@ -173,6 +182,9 @@ static int zl38063_open(const audio_hw_base_t *h, void *cfg, int cfg_size)
         ret = tw_upload_dsp_firmware(0);
         if (ret != 0) {
             ESP_LOGE(TAG, "Upload firmware failed: ret=%d", ret);
+            zl38063_reset(codec, false);
+            VprocSetCtrlIf(NULL);
+            s_active_zl38063 = NULL;
             return ESP_CODEC_DEV_WRITE_FAIL;
         }
     }
@@ -241,11 +253,14 @@ static int zl38063_close(const audio_hw_base_t *h)
     }
     if (codec->is_open) {
         zl38063_pa_power(codec, false);
+        zl38063_reset(codec, false);
         codec->enabled = false;
         codec->is_open = false;
     }
-    zl38063_reset(codec, false);
-    VprocSetCtrlIf(NULL);
+    if (s_active_zl38063 == codec) {
+        VprocSetCtrlIf(NULL);
+        s_active_zl38063 = NULL;
+    }
     return ESP_CODEC_DEV_OK;
 }
 

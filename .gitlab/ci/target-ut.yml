@@ -98,15 +98,15 @@ pytest_components_esp32p4:
     - .rules:build:enable-unit-test-static
     - .pytest_components_template
   # Build uses .matrix_template_v5_5_with_master.
-  # Board test is v6.0.1 only: release/v6.1 and master flash on current P4 USB-JTAG runners is unstable.
+  # Board test is release/v6.0 only: release/v6.1 and master flash on current P4 USB-JTAG runners is unstable.
   parallel:
     matrix:
-      - IDF_VERSION_TAG: ['v6.0.1']
+      - IDF_VERSION_TAG: ['release/v6.0']
   needs:
     - job: component_test_esp32p4
       parallel:
         matrix:
-          - IDF_VERSION_TAG: 'v6.0.1'
+          - IDF_VERSION_TAG: 'release/v6.0'
   tags: [ esp32p4, ESP_GMF_COMPONENT ]
   variables:
     TEST_ENV: "esp32p4"

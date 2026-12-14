@@ -8,12 +8,19 @@
 - Added `esp_codec_dev_set_adc_label()` to update copied ADC channel labels while the input path is closed.
 - Implemented `audio_hw_base_t.get_caps` for ES7243, ES7243E, ES8156, ES8374, ES8388, AW88298, TAS5805M, ZL38063, and CJC8910.
 - Added `esp_codec_dev_capability_t.name` so `esp_codec_dev_get_caps()` can return a static codec name for display.
+- Added 8/24/32-bit PCM support, saturation clamping, and fixed-point gain ramping in the built-in software volume processor.
+- Added standard MCLK multiple clock entries (including 24 kHz on ES8389, ES8311, and ES7210) to codec clock coefficient tables.
 
 ### Bug Fixed
 
 - Fixed repeated samples on ES8389 in `no_mclk` mode, where adjacent samples on the same channel had the same value. The codec clock now derives from the actual I2S frame width (`total_slot * slot_bit`) instead of the incorrect `bits_per_sample * 4`.
 - Fixed GPIO setup for pins beyond the SoC GPIO range. `audio_codec_new_gpio()` skips `gpio_config()` when the pin number is greater than or equal to `GPIO_NUM_MAX` and returns success, so an IO expander pin is not rejected.
 - Temporarily bypassed the ES8311 ADC/DAC independent stop sequences because the vendor has not yet provided a validated register configuration.
+- Fixed built-in software volume ramp step truncation, muted-state volume updates, `set_vol_handler()` open-state validation, and `set_vol_curve()` handling for `count == 0` and default curve allocation failure.
+- Fixed `esp_codec_dev_open()` error propagation across `open()`, `close()`, `codec_dev_layout_reconfigure_hw()`, and `hw_proc` state checks, and warn when re-opening with a different format.
+- Fixed I2S auto-enabled peer master channel teardown, and SPI host/length validation and error aggregation.
+- Fixed UAC dual-role disconnect handle leaks, transfer error teardown, capability table truncation, duplicate role binding, and oversized writes.
+- Fixed ES83xx PA disable on enable failure, ES7243E negative dB conversion, and ZL38063 architecture link filtering.
 
 ## v2.0.0-beta5
 

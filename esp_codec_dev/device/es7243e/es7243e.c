@@ -324,15 +324,18 @@ static int es7243e_enable(const audio_codec_if_t *h, bool enable)
 
 static uint8_t get_db_reg(float db)
 {
-    // Register: 12 = 34.5 dB, 13 = 36 dB, 14 = 37.5 dB
-    db += 0.5;
-    if (db <= 33.0) {
+    // Register: 0..11 = 0..33 dB (step 3 dB), 12 = 34.5 dB, 13 = 36 dB, 14 = 37.5 dB
+    if (db <= 0.0f) {
+        return 0;
+    }
+    db += 0.5f;
+    if (db <= 33.0f) {
         return (uint8_t)db / 3;
     }
-    if (db <= 34.5) {
+    if (db <= 34.5f) {
         return 12;
     }
-    if (db <= 36) {
+    if (db <= 36.0f) {
         return 13;
     }
     return 14;
