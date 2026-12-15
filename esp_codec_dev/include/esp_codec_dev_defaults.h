@@ -90,7 +90,7 @@ typedef struct {
 typedef struct {
     uint8_t   spi_port;     /*!< SPI port, this port need pre-installed by other modules */
     int16_t   cs_pin;       /*!< SPI CS GPIO pin setting */
-    uint32_t  clock_speed;  /*!< SPI clock unit hz (use 10MHZif set to 0)*/
+    uint32_t  clock_speed;  /*!< SPI clock in Hz (use 1 MHz if set to 0) */
 } audio_codec_spi_cfg_t;
 
 /**

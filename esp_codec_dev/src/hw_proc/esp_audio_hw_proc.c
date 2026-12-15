@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "esp_cpu.h"
+#include "esp_log.h"
 
 #include "esp_codec_dev_os.h"
 #include "esp_codec_dev_types.h"
@@ -53,7 +54,9 @@ int esp_audio_hw_proc_lock(void)
 
 void esp_audio_hw_proc_unlock(void)
 {
-    esp_codec_dev_mutex_unlock(s_esp_audio_hw_proc_mutex);
+    if (s_esp_audio_hw_proc_mutex != NULL) {
+        esp_codec_dev_mutex_unlock(s_esp_audio_hw_proc_mutex);
+    }
 }
 
 int esp_audio_hw_proc_check_open(const audio_codec_if_t *codec_if)
@@ -63,6 +66,21 @@ int esp_audio_hw_proc_check_open(const audio_codec_if_t *codec_if)
         return ESP_CODEC_DEV_WRONG_STATE;
     }
     return ESP_CODEC_DEV_OK;
+}
+
+int esp_audio_hw_proc_lock_open(const audio_codec_if_t *codec_if, const char *tag)
+{
+    int ret = esp_audio_hw_proc_lock();
+    if (ret != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(tag, "Failed to lock hw_proc: ret 0x%x", ret);
+        return ret;
+    }
+    ret = esp_audio_hw_proc_check_open(codec_if);
+    if (ret != ESP_CODEC_DEV_OK) {
+        esp_audio_hw_proc_unlock();
+        ESP_LOGE(tag, "Codec is not open");
+    }
+    return ret;
 }
 
 int esp_audio_hw_proc_resolve(esp_codec_dev_handle_t dev, esp_audio_hw_proc_get_ops_fn get_ops,

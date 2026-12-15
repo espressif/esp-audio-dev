@@ -97,9 +97,11 @@ int audio_codec_ctrl_ref_acquire(const audio_codec_ctrl_info_t *info)
     int ref_count = 0;
     audio_codec_ctrl_ref_node_t *p = audio_codec_ctrl_ref_find_node(info);
     if (p) {
-        if (p->ref_count < UINT8_MAX) {
-            p->ref_count++;
+        if (p->ref_count == UINT8_MAX) {
+            ESP_LOGE(TAG, "Acquire failed: ctrl ref count reached maximum");
+            goto unlock;
         }
+        p->ref_count++;
         ref_count = p->ref_count;
         goto unlock;
     }

@@ -24,13 +24,13 @@ static int esp_audio_hw_vad_resolve(esp_codec_dev_handle_t dev,
     int ret = esp_audio_hw_proc_resolve(dev, _get_vad_ops, codec_if, (const void **)vad);
     if (ret != ESP_CODEC_DEV_OK) {
         ESP_LOGE(TAG, "Failed to resolve VAD ops: ret 0x%x", ret);
-        return ret;
-    }
-    ret = esp_audio_hw_proc_check_open(*codec_if);
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
     }
     return ret;
+}
+
+static int esp_audio_hw_vad_lock_open(const audio_codec_if_t *codec_if)
+{
+    return esp_audio_hw_proc_lock_open(codec_if, TAG);
 }
 
 int esp_audio_hw_vad_init(esp_codec_dev_handle_t dev, const esp_audio_hw_vad_cfg_t *cfg)
@@ -51,9 +51,8 @@ int esp_audio_hw_vad_init(esp_codec_dev_handle_t dev, const esp_audio_hw_vad_cfg
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->init(&codec_if->hw_base, cfg);
@@ -82,9 +81,8 @@ int esp_audio_hw_vad_enable(esp_codec_dev_handle_t dev, bool enable, bool output
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->enable(&codec_if->hw_base, enable, output_enable);
@@ -113,9 +111,8 @@ int esp_audio_hw_vad_reset(esp_codec_dev_handle_t dev)
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->reset(&codec_if->hw_base);
@@ -144,9 +141,8 @@ int esp_audio_hw_vad_get_status(esp_codec_dev_handle_t dev, esp_audio_hw_vad_sta
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->get_status(&codec_if->hw_base, status);
@@ -175,9 +171,8 @@ int esp_audio_hw_vad_set_event_cb(esp_codec_dev_handle_t dev, esp_audio_hw_vad_e
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->set_event_cb(&codec_if->hw_base, cb, arg);
@@ -206,9 +201,8 @@ int esp_audio_hw_vad_get_frame_info(esp_codec_dev_handle_t dev, esp_audio_hw_vad
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->get_frame_info(&codec_if->hw_base, info);
@@ -241,9 +235,8 @@ int esp_audio_hw_vad_read_frame(esp_codec_dev_handle_t dev, uint8_t *buf, size_t
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 
-    ret = esp_audio_hw_proc_lock();
+    ret = esp_audio_hw_vad_lock_open(codec_if);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = vad->read_frame(&codec_if->hw_base, buf, len, read_len);

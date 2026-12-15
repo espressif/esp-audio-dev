@@ -110,6 +110,8 @@ typedef struct {
  *        is already running can block for up to the lock timeout and then fail with
  *        ESP_CODEC_DEV_TIMEOUT. Keep the callback short and prefer signalling a task that does
  *        the VAD calls, rather than calling VAD APIs here.
+ * @note  hw_proc APIs do not synchronize with core esp_codec_dev lifecycle/control calls such as
+ *        open(), close(), or volume/gain updates; callers must serialize them per codec device.
  *
  * @param[in]  has_speech  True when voice activity is detected
  * @param[in]  arg         User argument given to esp_audio_hw_vad_set_event_cb()

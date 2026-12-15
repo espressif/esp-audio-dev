@@ -18,6 +18,7 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_codec_dev_uac.h"
+#include "mock_uac_host.h"
 
 #define TEST_UAC_USB_POWER_GPIO            GPIO_NUM_48
 #define TEST_UAC_SAMPLE_RATE               16000
@@ -903,4 +904,117 @@ TEST_CASE("uac hardware loopback reads microphone and writes speaker", "[korvo_2
 TEST_CASE("uac hardware loopback with separate IN and OUT devices", "[korvo_2l][uac][hardware][loopback][manual]")
 {
     test_uac_hardware_loopback_separate_in_out_devs();
+}
+
+static void test_uac_mock_disconnect_closes_both_handles_and_chunks_writes(void)
+{
+    mock_uac_host_reset(true);
+    mock_uac_host_state_t *m = mock_uac_host_state();
+
+    esp_codec_dev_uac_cfg_t mgr_cfg = {
+        .connect_timeout_ms = 500,
+        .host_buffer_size = 4096,
+        .buffer_threshold = 1024,
+    };
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_install(&mgr_cfg));
+    TEST_ASSERT_NOT_NULL(m->drv_cb);
+
+    /* Simulate headset RX + TX connected on addr 1 */
+    m->drv_cb(1, 1, UAC_HOST_DRIVER_EVENT_RX_CONNECTED, m->drv_arg);
+    m->drv_cb(1, 2, UAC_HOST_DRIVER_EVENT_TX_CONNECTED, m->drv_arg);
+
+    esp_codec_dev_uac_select_t sel_in_out = {.dev_type = ESP_CODEC_DEV_TYPE_IN_OUT};
+    esp_codec_dev_handle_t dev = esp_codec_dev_uac_new_dev(&sel_in_out);
+    TEST_ASSERT_NOT_NULL(dev);
+
+    esp_codec_dev_sample_info_t fs = {.sample_rate = 48000, .bits_per_sample = 16, .channel = 2};
+
+    /* Open exercises wrapped control APIs; control error warns on open and propagates on explicit control calls */
+    m->set_mute_ret = ESP_FAIL;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(dev, &fs));
+    TEST_ASSERT_EQUAL_INT(2, m->open_count);
+    TEST_ASSERT_GREATER_THAN_INT(0, m->set_vol_calls);
+    TEST_ASSERT_GREATER_THAN_INT(0, m->set_mute_calls);
+    TEST_ASSERT_NOT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_mute(dev, true));
+    m->set_vol_ret = ESP_FAIL;
+    TEST_ASSERT_NOT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_vol(dev, 50));
+    m->set_mute_ret = ESP_OK;
+    m->set_vol_ret = ESP_OK;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_mute(dev, false));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_vol(dev, 50));
+
+    /* Second same-direction handle must be rejected when resolving the same device */
+    esp_codec_dev_uac_select_t sel_out = {.dev_type = ESP_CODEC_DEV_TYPE_OUT};
+    esp_codec_dev_handle_t dup_out = esp_codec_dev_uac_new_dev(&sel_out);
+    TEST_ASSERT_NOT_NULL(dup_out);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_FOUND, esp_codec_dev_open(dup_out, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_del_dev(dup_out));
+
+    /* Oversized write > 4096 bytes must be chunked cleanly */
+    uint8_t *big_buf = calloc(1, 10000);
+    TEST_ASSERT_NOT_NULL(big_buf);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_write(dev, big_buf, 10000));
+    TEST_ASSERT_EQUAL_INT(3, m->write_calls);
+    TEST_ASSERT_EQUAL_UINT32(10000, m->write_total_bytes);
+
+    /* Short-read splicing across multiple uac_host_device_read calls */
+    uint8_t *rx_buf = calloc(1, 1000);
+    TEST_ASSERT_NOT_NULL(rx_buf);
+    m->read_chunk_bytes = 300;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read(dev, rx_buf, 1000));
+    TEST_ASSERT_EQUAL_INT(4, m->read_calls);
+    TEST_ASSERT_EQUAL_UINT32(1000, m->read_total_bytes);
+    for (int i = 0; i < 1000; i++) {
+        TEST_ASSERT_EQUAL_UINT8((uint8_t)(i & 0xFF), rx_buf[i]);
+    }
+    m->read_calls = 0;
+    m->read_zero_after_calls = 2;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_TIMEOUT, esp_codec_dev_read(dev, rx_buf, 1000));
+    m->read_zero_after_calls = 0;
+    m->read_chunk_bytes = 0;
+    free(rx_buf);
+
+    /* Transfer error must NOT close or wipe handles */
+    m->handles[0].cb((uac_host_device_handle_t)&m->handles[0],
+                     UAC_HOST_DEVICE_EVENT_TRANSFER_ERROR, m->handles[0].cb_arg);
+    TEST_ASSERT_EQUAL_INT(2, m->open_count);
+
+    /* Disconnect during chunked write must close handles once and abort subsequent chunks */
+    m->write_calls = 0;
+    m->disconnect_on_write_call = 1;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_WRONG_STATE, esp_codec_dev_write(dev, big_buf, 10000));
+    TEST_ASSERT_EQUAL_INT(1, m->write_calls);
+    TEST_ASSERT_EQUAL_INT(0, m->open_count);
+    TEST_ASSERT_EQUAL_INT(2, m->close_count);
+    m->disconnect_on_write_call = 0;
+    free(big_buf);
+
+    /* Reconnecting on a new USB address with >32 caps: get_caps truncates at 32, open falls back to select_alt */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(dev));
+    m->many_alts = true;
+    m->drv_cb(2, 1, UAC_HOST_DRIVER_EVENT_RX_CONNECTED, m->drv_arg);
+    m->drv_cb(2, 2, UAC_HOST_DRIVER_EVENT_TX_CONNECTED, m->drv_arg);
+    int cap_num = 0;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_get_caps(dev, NULL, &cap_num));
+    TEST_ASSERT_GREATER_THAN_INT(0, cap_num);
+    esp_codec_dev_sample_info_t fs_hi = {.sample_rate = 96000, .bits_per_sample = 16, .channel = 4};
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(dev, &fs_hi));
+    TEST_ASSERT_EQUAL_INT(2, m->open_count);
+    TEST_ASSERT_EQUAL_UINT8(2, m->handles[0].addr);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(dev, &fs_hi));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(dev));
+    m->many_alts = false;
+
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_del_dev(dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_uninstall());
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_install(&mgr_cfg));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_uninstall());
+
+    mock_uac_host_reset(false);
+}
+
+TEST_CASE("uac mock - disconnect closes both handles and chunks large writes", "[mock][uac][disconnect]")
+{
+    test_uac_mock_disconnect_closes_both_handles_and_chunks_writes();
 }

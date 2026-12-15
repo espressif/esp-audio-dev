@@ -36,7 +36,7 @@ def test_codec_dev_i2s_esp32s3_korvo2(dut: IdfDut) -> None:
 @idf_parametrize('target', ['esp32p4'], indirect=['target'])
 def test_codec_dev_i2s_esp32p4_ev_board(dut: IdfDut) -> None:
     dut.run_all_single_board_cases(
-        group=['mock', 'p4_ev'],
+        group='p4_ev',
         timeout=CASE_TIMEOUT_S,
         reset=True,
     )

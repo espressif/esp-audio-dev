@@ -32,3 +32,39 @@ push_to_github:
     - git remote remove github &>/dev/null || true
     - git remote add github git@github.com:espressif/esp-audio-dev.git
     - tools/ci/push_to_github.sh
+
+trigger_gmf_regression:
+  stage: build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  inherit:
+    variables: false
+  variables:
+    UPSTREAM_COMPONENT: "esp_codec_dev"
+    UPSTREAM_PROJECT_PATH: "$CI_PROJECT_PATH"
+    UPSTREAM_SHA: "$CI_COMMIT_SHA"
+    UPSTREAM_BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+  trigger:
+    project: adf/multimedia/esp-gmf
+    branch: ci/regression
+    strategy: depend
+
+trigger_adf_regression:
+  stage: build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  inherit:
+    variables: false
+  variables:
+    UPSTREAM_COMPONENT: "esp_codec_dev"
+    UPSTREAM_PROJECT_PATH: "$CI_PROJECT_PATH"
+    UPSTREAM_SHA: "$CI_COMMIT_SHA"
+    UPSTREAM_BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+  trigger:
+    project: adf/esp-adf-internal
+    branch: ci/regression
+    strategy: depend

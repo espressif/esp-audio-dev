@@ -78,7 +78,8 @@ typedef void (*esp_codec_dev_uac_event_cb_t)(const esp_codec_dev_uac_event_info_
  */
 typedef struct {
     uint32_t                      connect_timeout_ms;  /*!< Timeout waiting for UAC device connection. 0 uses default */
-    uint32_t                      host_buffer_size;    /*!< UAC host ring buffer size. 0 uses default */
+    uint32_t                      host_buffer_size;    /*!< UAC host ring buffer size in bytes (0 uses default 16 KB).
+                                                            Writes larger than this size are chunked automatically */
     uint32_t                      buffer_threshold;    /*!< UAC host ring buffer threshold. 0 uses default */
     uint8_t                       max_devices;         /*!< Maximum concurrent UAC devices. 0 uses CONFIG_CODEC_UAC_MAX_DEVICES */
     esp_codec_dev_uac_event_cb_t  event_cb;            /*!< Optional connect/disconnect callback; NULL disables events */

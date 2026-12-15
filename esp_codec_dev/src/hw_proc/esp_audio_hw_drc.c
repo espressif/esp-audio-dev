@@ -35,15 +35,8 @@ int esp_audio_hw_drc_init(esp_codec_dev_handle_t dev, const esp_audio_hw_drc_cfg
         ESP_LOGE(TAG, "DRC init is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = drc->init(&codec_if->hw_base, cfg);
@@ -72,15 +65,8 @@ int esp_audio_hw_drc_set_offset_gain(esp_codec_dev_handle_t dev, float offset_ga
         ESP_LOGE(TAG, "DRC set_offset_gain is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = drc->set_offset_gain(&codec_if->hw_base, offset_gain);
@@ -109,15 +95,8 @@ int esp_audio_hw_drc_enable(esp_codec_dev_handle_t dev, bool enable)
         ESP_LOGE(TAG, "DRC enable is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = drc->enable(&codec_if->hw_base, enable);

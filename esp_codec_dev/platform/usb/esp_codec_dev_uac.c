@@ -54,6 +54,15 @@ static inline bool lock_mgr(void)
     return false;
 }
 
+static inline bool lock_mgr_forever(void)
+{
+    if (s_mgr_lock == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_mgr_lock, portMAX_DELAY);
+    return true;
+}
+
 static inline void unlock_mgr(void)
 {
     if (s_mgr_lock) {
@@ -115,6 +124,7 @@ static void release_entry(uac_dev_entry_t *slot)
         audio_codec_delete_codec_if(slot->codec_if);
     }
     if (slot->binding) {
+        audio_codec_uac_unbind(slot->binding);
         free(slot->binding);
     }
     memset(slot, 0, sizeof(*slot));
@@ -143,6 +153,7 @@ int esp_codec_dev_uac_install(const esp_codec_dev_uac_cfg_t *cfg)
     }
     err = audio_codec_uac_host_set_event_cb(uac_mgr_event, NULL);
     if (err != ESP_OK) {
+        (void)audio_codec_uac_host_deinit();
         unlock_mgr();
         ESP_LOGE(TAG, "Failed to register UAC manager event callback");
         return esp_err_to_codec_err(err);
@@ -186,7 +197,7 @@ esp_codec_dev_handle_t esp_codec_dev_uac_new_dev(const esp_codec_dev_uac_select_
     slot->binding = calloc(1, sizeof(uac_binding_t));
     if (slot->binding == NULL) {
         ESP_LOGE(TAG, "No memory for binding");
-        if (lock_mgr()) {
+        if (lock_mgr_forever()) {
             slot->used = false;
             unlock_mgr();
         }
@@ -219,7 +230,7 @@ esp_codec_dev_handle_t esp_codec_dev_uac_new_dev(const esp_codec_dev_uac_select_
     return slot->dev;
 
 cleanup:
-    if (lock_mgr()) {
+    if (lock_mgr_forever()) {
         release_entry(slot);
         unlock_mgr();
     }
@@ -329,13 +340,13 @@ int esp_codec_dev_uac_uninstall(void)
 
     esp_err_t ret = audio_codec_uac_host_deinit();
     if (ret != ESP_OK) {
+        if (lock_mgr_forever()) {
+            s_installed = true;
+            unlock_mgr();
+        }
         ESP_LOGE(TAG, "Fail to deinit UAC host, ret=%d", (int)ret);
         return esp_err_to_codec_err(ret);
     }
 
-    if (s_mgr_lock) {
-        vSemaphoreDelete(s_mgr_lock);
-        s_mgr_lock = NULL;
-    }
     return ESP_CODEC_DEV_OK;
 }

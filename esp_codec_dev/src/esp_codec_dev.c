@@ -24,7 +24,7 @@
 #include "audio_codec_hw_proc.h"
 #include "audio_hw_base_priv.h"
 
-#define VOL_TRANSITION_TIME             (50)
+#define VOL_TRANSITION_TIME             CODEC_DEV_VOL_TRANSITION_MS
 #define ESP_CODEC_DEV_ALL_CHANNEL_MASK  (0x0F)
 
 static const char *TAG = "ADEV_CODEC";
@@ -83,24 +83,26 @@ static int _verify_codec_setting(codec_dev_t *dev, bool playback)
 static int _get_default_vol_curve(esp_codec_dev_vol_curve_t *curve)
 {
     curve->vol_map = (esp_codec_dev_vol_map_t *)malloc(2 * sizeof(esp_codec_dev_vol_map_t));
-    if (curve->vol_map) {
-        curve->count = 2;
-        curve->vol_map[0].vol = 0;
-        curve->vol_map[0].db_value = -50.0;
-        curve->vol_map[1].vol = 100;
-        curve->vol_map[1].db_value = 0.0;
+    if (curve->vol_map == NULL) {
+        ESP_LOGE(TAG, "Allocate default volume curve failed: out of memory");
+        return ESP_CODEC_DEV_NO_MEM;
     }
+    curve->count = 2;
+    curve->vol_map[0].vol = 0;
+    curve->vol_map[0].db_value = -50.0;
+    curve->vol_map[1].vol = 100;
+    curve->vol_map[1].db_value = 0.0;
     return ESP_CODEC_DEV_OK;
 }
 
 static float _get_vol_db(esp_codec_dev_vol_curve_t *curve, int vol)
 {
-    if (vol == 0) {
+    if (vol <= 0) {
         return -96.0;
     }
     int n = curve->count;
-    if (n == 0) {
-        return 0.0;
+    if (n == 0 || curve->vol_map == NULL) {
+        return -96.0;
     }
     if (vol >= curve->vol_map[n - 1].vol) {
         return curve->vol_map[n - 1].db_value;
@@ -112,10 +114,10 @@ static float _get_vol_db(esp_codec_dev_vol_curve_t *curve, int vol)
                               (curve->vol_map[i + 1].vol - curve->vol_map[i].vol);
                 return curve->vol_map[i].db_value + (vol - curve->vol_map[i].vol) * ratio;
             }
-            break;
+            return curve->vol_map[i].db_value;
         }
     }
-    return 0.0;
+    return -96.0;
 }
 
 static bool _verify_fs_para(esp_codec_dev_sample_info_t *fs)
@@ -195,17 +197,40 @@ int codec_dev_apply_sysclk(codec_dev_t *dev)
     return audio_hw_set_sysclk(&dev->codec_if->hw_base, &clk_info);
 }
 
-void codec_dev_apply_vol_mute(codec_dev_t *dev)
+int codec_dev_apply_vol_mute(codec_dev_t *dev)
 {
+    int ret = ESP_CODEC_DEV_OK;
     esp_codec_dev_handle_t h = (esp_codec_dev_handle_t)dev;
+    const audio_codec_if_t *codec = dev->codec_if;
     if (dev->output_opened) {
-        esp_codec_dev_set_out_vol(h, dev->volume);
-        esp_codec_dev_set_out_mute(h, dev->muted);
+        if (dev->sw_vol || (codec && codec->dac_if && codec->dac_if->ops.set_vol)) {
+            int op_ret = esp_codec_dev_set_out_vol(h, dev->volume);
+            if (op_ret != ESP_CODEC_DEV_OK && op_ret != ESP_CODEC_DEV_NOT_SUPPORT && ret == ESP_CODEC_DEV_OK) {
+                ret = op_ret;
+            }
+        }
+        if (dev->sw_vol || (codec && codec->dac_if && codec->dac_if->ops.mute)) {
+            int op_ret = esp_codec_dev_set_out_mute(h, dev->muted);
+            if (op_ret != ESP_CODEC_DEV_OK && op_ret != ESP_CODEC_DEV_NOT_SUPPORT && ret == ESP_CODEC_DEV_OK) {
+                ret = op_ret;
+            }
+        }
     }
     if (dev->input_opened) {
-        esp_codec_dev_set_in_gain(h, dev->mic_gain);
-        esp_codec_dev_set_in_mute(h, dev->mic_muted);
+        if (codec && codec->adc_if && codec->adc_if->ops.set_vol) {
+            int op_ret = esp_codec_dev_set_in_gain(h, dev->mic_gain);
+            if (op_ret != ESP_CODEC_DEV_OK && op_ret != ESP_CODEC_DEV_NOT_SUPPORT && ret == ESP_CODEC_DEV_OK) {
+                ret = op_ret;
+            }
+        }
+        if (codec && codec->adc_if && codec->adc_if->ops.mute) {
+            int op_ret = esp_codec_dev_set_in_mute(h, dev->mic_muted);
+            if (op_ret != ESP_CODEC_DEV_OK && op_ret != ESP_CODEC_DEV_NOT_SUPPORT && ret == ESP_CODEC_DEV_OK) {
+                ret = op_ret;
+            }
+        }
     }
+    return ret;
 }
 
 esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *cfg)
@@ -223,7 +248,10 @@ esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *cfg)
     dev->codec_if = cfg->codec_if;
     dev->data_if = cfg->data_if;
     if (cfg->dev_type & ESP_CODEC_DEV_TYPE_OUT) {
-        _get_default_vol_curve(&dev->vol_curve);
+        if (_get_default_vol_curve(&dev->vol_curve) != ESP_CODEC_DEV_OK) {
+            free(dev);
+            return NULL;
+        }
     }
     dev->disable_when_closed = true;
     dev->order_row_count = CODEC_DEV_ORDER_TABLE_UNLOADED;
@@ -247,12 +275,22 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
     ESP_LOGI(TAG, "%s: use sample format ch_num=%d, ch_mask=0x%x, bits=%d, mclk_multiple=%d", dev_dir,
              verified_fs.channel, verified_fs.channel_mask, verified_fs.bits_per_sample, verified_fs.mclk_multiple);
     if (dev->input_opened || dev->output_opened) {
-        ESP_LOGI(TAG, "Codec device is already open");
+        bool same_fs = (dev->fs.sample_rate == verified_fs.sample_rate &&
+                        dev->fs.channel == verified_fs.channel &&
+                        dev->fs.channel_mask == verified_fs.channel_mask &&
+                        dev->fs.bits_per_sample == verified_fs.bits_per_sample &&
+                        dev->fs.mclk_multiple == verified_fs.mclk_multiple);
+        if (same_fs) {
+            ESP_LOGI(TAG, "Codec device is already open");
+        } else {
+            ESP_LOGW(TAG, "Codec device is already open with a different format; keeping active format");
+        }
         return ESP_CODEC_DEV_OK;
     }
     bool data_if_enabled = false;
     bool adc_enabled = false;
     bool dac_enabled = false;
+    bool sw_vol_opened = false;
     int ret = ESP_CODEC_DEV_OK;
     if ((dev->dev_caps & ESP_CODEC_DEV_TYPE_IN)) {
         if (_verify_drv_ready(dev, false) == false) {
@@ -291,8 +329,13 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
                 dev->sw_vol_alloced = true;
             }
         }
-        if (dev->sw_vol) {
-            dev->sw_vol->open(dev->sw_vol, &verified_fs, VOL_TRANSITION_TIME);
+        if (dev->sw_vol && dev->sw_vol->open) {
+            ret = dev->sw_vol->open(dev->sw_vol, &verified_fs, VOL_TRANSITION_TIME);
+            if (ret != ESP_CODEC_DEV_OK) {
+                ESP_LOGE(TAG, "Failed to open software volume, ret=0x%x", ret);
+                goto open_cleanup;
+            }
+            sw_vol_opened = true;
         }
     }
     if (data_if->set_fmt) {
@@ -318,31 +361,33 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
         }
         if (codec->hw_base.set_fs) {
             ret = codec->hw_base.set_fs(&codec->hw_base, &verified_fs, dev->dev_caps);
-            if (ret != 0) {
-                ret = ESP_CODEC_DEV_NOT_SUPPORT;
+            if (ret != ESP_CODEC_DEV_OK) {
                 ESP_LOGE(TAG, "Failed to set codec format, ret=0x%x", ret);
                 goto open_cleanup;
             }
         }
         if (dev->input_opened && codec->adc_if && codec->adc_if->ops.enable) {
-            if (codec->adc_if->ops.enable(codec, true) != ESP_CODEC_DEV_OK) {
+            ret = codec->adc_if->ops.enable(codec, true);
+            if (ret != ESP_CODEC_DEV_OK) {
                 ESP_LOGE(TAG, "Failed to enable ADC, ret=0x%x", ret);
-                ret = ESP_CODEC_DEV_DRV_ERR;
                 goto open_cleanup;
             }
             adc_enabled = true;
         }
         if (dev->output_opened && codec->dac_if && codec->dac_if->ops.enable) {
-            if (codec->dac_if->ops.enable(codec, true) != ESP_CODEC_DEV_OK) {
+            ret = codec->dac_if->ops.enable(codec, true);
+            if (ret != ESP_CODEC_DEV_OK) {
                 ESP_LOGE(TAG, "Failed to enable DAC, ret=0x%x", ret);
-                ret = ESP_CODEC_DEV_DRV_ERR;
                 goto open_cleanup;
             }
             dac_enabled = true;
         }
     }
     codec_dev_layout_commit_open_map(dev, &layout);
-    codec_dev_apply_vol_mute(dev);
+    int vol_ret = codec_dev_apply_vol_mute(dev);
+    if (vol_ret != ESP_CODEC_DEV_OK) {
+        ESP_LOGW(TAG, "Failed to apply initial volume or mute, ret=0x%x", vol_ret);
+    }
     dev->fs = verified_fs;
     if (dev->cur_map.value == 0 && data_if->get_mode) {
         esp_codec_dev_i2s_mode_t in_mode = ESP_CODEC_DEV_I2S_MODE_NONE;
@@ -372,7 +417,7 @@ open_cleanup:
     if (data_if_enabled && data_if->enable) {
         data_if->enable(data_if, dev->dev_caps, false);
     }
-    if (dev->sw_vol && dev->output_opened) {
+    if (sw_vol_opened && dev->sw_vol && dev->sw_vol->close) {
         dev->sw_vol->close(dev->sw_vol);
     }
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_OUT);
@@ -736,6 +781,12 @@ int esp_codec_dev_write(esp_codec_dev_handle_t handle, void *data, int len)
     return codec_dev_layout_write(dev, data, len);
 }
 
+static inline bool _uses_sw_mute(const codec_dev_t *dev)
+{
+    const audio_codec_if_t *codec = dev->codec_if;
+    return !(codec && codec->dac_if && codec->dac_if->ops.mute);
+}
+
 int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t handle, int volume)
 {
     codec_dev_t *dev = (codec_dev_t *)handle;
@@ -751,9 +802,16 @@ int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t handle, int volume)
     float db_value = _get_vol_db(&dev->vol_curve, volume);
     // Prefer to use software volume setting
     if (dev->sw_vol) {
-        dev->sw_vol->set_vol(dev->sw_vol, db_value);
-        dev->volume = volume;
-        return ESP_CODEC_DEV_OK;
+        bool soft_muted = dev->muted && _uses_sw_mute(dev);
+        if (!soft_muted && dev->sw_vol->set_vol) {
+            ret = dev->sw_vol->set_vol(dev->sw_vol, db_value);
+        } else {
+            ret = ESP_CODEC_DEV_OK;
+        }
+        if (ret == ESP_CODEC_DEV_OK) {
+            dev->volume = volume;
+        }
+        return ret;
     }
     if (codec && codec->dac_if && codec->dac_if->ops.set_vol) {
         ret = codec->dac_if->ops.set_vol(codec, ESP_CODEC_DEV_ALL_CHANNEL_MASK, db_value);
@@ -794,14 +852,24 @@ int esp_codec_dev_set_vol_handler(esp_codec_dev_handle_t handle, const audio_cod
     if (ret != ESP_CODEC_DEV_OK) {
         return ret;
     }
+    if (dev->output_opened) {
+        ESP_LOGE(TAG, "Cannot set volume handler while output is open");
+        return ESP_CODEC_DEV_WRONG_STATE;
+    }
     if (dev->sw_vol == vol_handler) {
         return ESP_CODEC_DEV_OK;
     }
-    if (dev->sw_vol) {
-        if (dev->sw_vol_alloced) {
-            audio_codec_delete_vol_if(dev->sw_vol);
-            dev->sw_vol_alloced = false;
+    if (vol_handler->set_vol) {
+        float db_value = (dev->muted && _uses_sw_mute(dev)) ? -100.0f : _get_vol_db(&dev->vol_curve, dev->volume);
+        ret = vol_handler->set_vol(vol_handler, db_value);
+        if (ret != ESP_CODEC_DEV_OK) {
+            ESP_LOGE(TAG, "Failed to set volume on new handler, ret=0x%x", ret);
+            return ret;
         }
+    }
+    if (dev->sw_vol && dev->sw_vol_alloced) {
+        audio_codec_delete_vol_if(dev->sw_vol);
+        dev->sw_vol_alloced = false;
     }
     dev->sw_vol = vol_handler;
     return ESP_CODEC_DEV_OK;
@@ -810,7 +878,7 @@ int esp_codec_dev_set_vol_handler(esp_codec_dev_handle_t handle, const audio_cod
 int esp_codec_dev_set_vol_curve(esp_codec_dev_handle_t handle, esp_codec_dev_vol_curve_t *curve)
 {
     codec_dev_t *dev = (codec_dev_t *)handle;
-    if (dev == NULL || curve == NULL || curve->vol_map == NULL) {
+    if (dev == NULL || curve == NULL || curve->vol_map == NULL || curve->count == 0) {
         ESP_LOGE(TAG, "Invalid handle or volume curve");
         return ESP_CODEC_DEV_INVALID_ARG;
     }
@@ -818,10 +886,9 @@ int esp_codec_dev_set_vol_curve(esp_codec_dev_handle_t handle, esp_codec_dev_vol
     if (ret != ESP_CODEC_DEV_OK) {
         return ret;
     }
-    int size = curve->count * sizeof(esp_codec_dev_vol_map_t);
+    size_t size = (size_t)curve->count * sizeof(esp_codec_dev_vol_map_t);
     esp_codec_dev_vol_map_t *new_map = (esp_codec_dev_vol_map_t *)realloc(dev->vol_curve.vol_map, size);
     if (new_map == NULL) {
-        curve->count = 0;
         ESP_LOGE(TAG, "Failed to allocate volume curve");
         return ESP_CODEC_DEV_NO_MEM;
     }
@@ -855,9 +922,11 @@ int esp_codec_dev_set_out_mute(esp_codec_dev_handle_t handle, bool mute)
     // When codec not support mute set volume instead
     if (dev->sw_vol) {
         float db_value = mute ? -100.0 : _get_vol_db(&dev->vol_curve, dev->volume);
-        dev->sw_vol->set_vol(dev->sw_vol, db_value);
-        dev->muted = mute;
-        return ESP_CODEC_DEV_OK;
+        ret = dev->sw_vol->set_vol ? dev->sw_vol->set_vol(dev->sw_vol, db_value) : ESP_CODEC_DEV_OK;
+        if (ret == ESP_CODEC_DEV_OK) {
+            dev->muted = mute;
+        }
+        return ret;
     }
     ESP_LOGE(TAG, "Output mute control is not supported");
     return ESP_CODEC_DEV_NOT_SUPPORT;
@@ -962,6 +1031,7 @@ int esp_codec_dev_set_in_mute(esp_codec_dev_handle_t handle, bool mute)
         }
         return ret;
     }
+    ESP_LOGE(TAG, "Input mute control is not supported");
     return ESP_CODEC_DEV_NOT_SUPPORT;
 }
 
@@ -1049,6 +1119,7 @@ int esp_codec_dev_close(esp_codec_dev_handle_t handle)
         ESP_LOGE(TAG, "Invalid handle");
         return ESP_CODEC_DEV_INVALID_ARG;
     }
+    int ret = ESP_CODEC_DEV_OK;
     if (dev->output_opened == false && dev->input_opened == false) {
         goto cleanup;
     }
@@ -1056,21 +1127,33 @@ int esp_codec_dev_close(esp_codec_dev_handle_t handle)
     if (dev->disable_when_closed && codec) {
         // Disable ADC if input was opened
         if (dev->input_opened && codec->adc_if && codec->adc_if->ops.enable) {
-            codec->adc_if->ops.enable(codec, false);
+            int op_ret = codec->adc_if->ops.enable(codec, false);
+            if (op_ret != ESP_CODEC_DEV_OK && ret == ESP_CODEC_DEV_OK) {
+                ret = op_ret;
+            }
         }
         // Disable DAC if output was opened
         if (dev->output_opened && codec->dac_if && codec->dac_if->ops.enable) {
-            codec->dac_if->ops.enable(codec, false);
+            int op_ret = codec->dac_if->ops.enable(codec, false);
+            if (op_ret != ESP_CODEC_DEV_OK && ret == ESP_CODEC_DEV_OK) {
+                ret = op_ret;
+            }
         }
     }
     const audio_codec_data_if_t *data_if = dev->data_if;
     if (data_if->enable) {
-        data_if->enable(data_if, dev->dev_caps, false);
+        int op_ret = data_if->enable(data_if, dev->dev_caps, false);
+        if (op_ret != ESP_CODEC_DEV_OK && ret == ESP_CODEC_DEV_OK) {
+            ret = op_ret;
+        }
     }
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_OUT);
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_IN);
-    if (dev->sw_vol) {
-        dev->sw_vol->close(dev->sw_vol);
+    if (dev->sw_vol && dev->sw_vol->close) {
+        int op_ret = dev->sw_vol->close(dev->sw_vol);
+        if (op_ret != ESP_CODEC_DEV_OK && ret == ESP_CODEC_DEV_OK) {
+            ret = op_ret;
+        }
     }
     dev->output_opened = dev->input_opened = false;
     dev->set_map.value = 0;
@@ -1078,17 +1161,26 @@ int esp_codec_dev_close(esp_codec_dev_handle_t handle)
 
 cleanup:
     if (dev->mirror) {
-        codec_dev_mirror_deinit(dev->mirror);
+        int op_ret = codec_dev_mirror_deinit(dev->mirror);
         dev->mirror = NULL;
+        if (op_ret != ESP_CODEC_DEV_OK && ret == ESP_CODEC_DEV_OK) {
+            ret = op_ret;
+        }
     }
-    return ESP_CODEC_DEV_OK;
+    if (ret != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "Close codec device failed, ret=0x%x", ret);
+    }
+    return ret;
 }
 
 void esp_codec_dev_delete(esp_codec_dev_handle_t handle)
 {
     codec_dev_t *dev = (codec_dev_t *)handle;
     if (dev) {
-        esp_codec_dev_close(handle);
+        int ret = esp_codec_dev_close(handle);
+        if (ret != ESP_CODEC_DEV_OK) {
+            ESP_LOGW(TAG, "Close before delete failed, ret=0x%x", ret);
+        }
         if (dev->vol_curve.vol_map) {
             free(dev->vol_curve.vol_map);
         }

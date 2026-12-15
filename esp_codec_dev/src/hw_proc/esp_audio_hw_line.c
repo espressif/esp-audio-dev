@@ -35,15 +35,8 @@ int esp_audio_hw_line_enable_in(esp_codec_dev_handle_t dev, bool enable)
         ESP_LOGE(TAG, "Line enable_in is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = line->enable_in(&codec_if->hw_base, enable);
@@ -72,15 +65,8 @@ int esp_audio_hw_line_enable_out(esp_codec_dev_handle_t dev, bool enable)
         ESP_LOGE(TAG, "Line enable_out is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = line->enable_out(&codec_if->hw_base, enable);

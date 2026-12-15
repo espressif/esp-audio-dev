@@ -357,21 +357,26 @@ static int es8388_dac_enable(const audio_codec_if_t *h, bool enable)
     if (codec->dac_enabled == enable) {
         return ESP_CODEC_DEV_OK;
     }
-    int res;
+    int res = ESP_CODEC_DEV_OK;
     if (enable == false) {
-        es8388_set_mic_voice_mute(codec, true, false);
+        res |= es8388_set_mic_voice_mute(codec, true, false);
         es8388_pa_power(codec, ES_PA_DISABLE);
-        res = es8388_stop(codec, false);
+        codec->dac_enabled = false;
+        res |= es8388_stop(codec, false);
     } else {
-        res = es8388_start(codec, false);
+        res |= es8388_start(codec, false);
         es8388_pa_power(codec, ES_PA_ENABLE);
-        es8388_set_mic_voice_mute(codec, false, false);
+        res |= es8388_set_mic_voice_mute(codec, false, false);
+        if (res != ESP_CODEC_DEV_OK) {
+            es8388_pa_power(codec, ES_PA_DISABLE);
+            (void)es8388_stop(codec, false);
+        }
     }
     if (res == ESP_CODEC_DEV_OK) {
         codec->dac_enabled = enable;
         ESP_LOGD(TAG, "Codec dac is %s", enable ? "enabled" : "disabled");
     }
-    return res;
+    return (res == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
 static int es8388_mute(const audio_codec_if_t *h, int ch_mask, bool mute)
@@ -436,7 +441,7 @@ static int es8388_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t *
     int res = 0;
     res |= es8388_config_fmt(codec, ES_I2S_NORMAL);
     res |= es8388_set_bits_per_sample(codec, fs->bits_per_sample);
-    return res;
+    return (res == 0) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
 static int es8388_set_gain(const audio_codec_if_t *h, int ch_mask, float db)

@@ -18,7 +18,7 @@ static const char *TAG = "GPIO_IF";
 
 static int _gpio_cfg(int16_t gpio, audio_gpio_dir_t dir, audio_gpio_mode_t mode)
 {
-    ESP_RETURN_ON_FALSE(gpio != -1, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
+    ESP_RETURN_ON_FALSE(gpio >= 0, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
     /* Pins beyond the SoC GPIO range belong to an IO expander and have no gpio_config. */
     if (gpio >= GPIO_NUM_MAX) {
         return ESP_CODEC_DEV_OK;
@@ -36,14 +36,14 @@ static int _gpio_cfg(int16_t gpio, audio_gpio_dir_t dir, audio_gpio_mode_t mode)
 
 static int _gpio_set(int16_t gpio, bool high)
 {
-    ESP_RETURN_ON_FALSE(gpio != -1, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
+    ESP_RETURN_ON_FALSE(gpio >= 0, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
     int ret = gpio_set_level((gpio_num_t)gpio, high ? 1 : 0);
     return ret == 0 ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
 
 static bool _gpio_get(int16_t gpio)
 {
-    if (gpio == -1) {
+    if (gpio < 0) {
         return false;
     }
     return (bool)gpio_get_level((gpio_num_t)gpio);
@@ -51,14 +51,14 @@ static bool _gpio_get(int16_t gpio)
 
 static int _gpio_add_isr(int16_t gpio, audio_codec_gpio_isr_t isr, void *arg)
 {
-    ESP_RETURN_ON_FALSE(gpio != -1 && isr != NULL, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio or isr");
+    ESP_RETURN_ON_FALSE(gpio >= 0 && isr != NULL, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio or isr");
     esp_err_t ret = gpio_isr_handler_add((gpio_num_t)gpio, (gpio_isr_t)isr, arg);
     return ret == ESP_OK ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
 
 static int _gpio_remove_isr(int16_t gpio)
 {
-    ESP_RETURN_ON_FALSE(gpio != -1, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
+    ESP_RETURN_ON_FALSE(gpio >= 0, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
     esp_err_t ret = gpio_isr_handler_remove((gpio_num_t)gpio);
     return ret == ESP_OK ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }

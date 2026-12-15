@@ -35,15 +35,8 @@ int esp_audio_hw_alc_init(esp_codec_dev_handle_t dev, const esp_audio_hw_alc_cfg
         ESP_LOGE(TAG, "ALC init is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = alc->init(&codec_if->hw_base, cfg);
@@ -72,15 +65,8 @@ int esp_audio_hw_alc_set_gain(esp_codec_dev_handle_t dev, float target_gain)
         ESP_LOGE(TAG, "ALC set_gain is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = alc->set_gain(&codec_if->hw_base, target_gain);
@@ -109,15 +95,8 @@ int esp_audio_hw_alc_set_channel_mask(esp_codec_dev_handle_t dev, int channel_ma
         ESP_LOGE(TAG, "ALC set_channel is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = alc->set_channel(&codec_if->hw_base, channel_mask);
@@ -146,15 +125,8 @@ int esp_audio_hw_alc_set_noise_gate(esp_codec_dev_handle_t dev, float threshold)
         ESP_LOGE(TAG, "ALC set_noise_gate is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    ret = esp_audio_hw_proc_check_open(codec_if);
+    ret = esp_audio_hw_proc_lock_open(codec_if, TAG);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Codec is not open");
-        return ret;
-    }
-
-    ret = esp_audio_hw_proc_lock();
-    if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to lock hw_proc: ret 0x%x", ret);
         return ret;
     }
     ret = alc->set_noise_gate(&codec_if->hw_base, threshold);

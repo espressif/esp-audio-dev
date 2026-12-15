@@ -43,6 +43,13 @@ int esp_audio_hw_proc_check_open(const audio_codec_if_t *codec_if);
 int esp_audio_hw_proc_lock(void);
 
 /**
+ * @brief  Acquire the global hw_proc mutex and verify codec_if is open
+ *
+ *         Unlocks automatically if the open check fails.
+ */
+int esp_audio_hw_proc_lock_open(const audio_codec_if_t *codec_if, const char *tag);
+
+/**
  * @brief  Release the global hw_proc mutex
  */
 void esp_audio_hw_proc_unlock(void);

@@ -24,12 +24,13 @@ static const uint32_t aw88298_cap_rates[] = {
  * @brief  AW88298 codec driver instance
  */
 typedef struct {
-    audio_codec_if_t     base;     /*!< Codec interface vtable container */
-    audio_hw_dac_if_t    dac_ops;  /*!< DAC operation callbacks */
-    aw88298_codec_cfg_t  cfg;      /*!< Board configuration snapshot */
-    bool                 is_open;  /*!< True after open completes */
-    bool                 enabled;  /*!< True when DAC path is running */
-    float                hw_gain;  /*!< Cached hardware gain in dB */
+    audio_codec_if_t     base;      /*!< Codec interface vtable container */
+    audio_hw_dac_if_t    dac_ops;   /*!< DAC operation callbacks */
+    aw88298_codec_cfg_t  cfg;       /*!< Board configuration snapshot */
+    bool                 is_open;   /*!< True after open completes */
+    bool                 enabled;   /*!< True when DAC path is running */
+    bool                 in_reset;  /*!< True when reset pin holds chip in reset */
+    float                hw_gain;   /*!< Cached hardware gain in dB */
 } audio_codec_aw88298_t;
 
 /* The volume register mapped to decibel table can get from codec data-sheet
@@ -64,9 +65,11 @@ static int aw88298_read_reg(audio_codec_aw88298_t *codec, int reg, int *value)
 
 static int aw88298_set_bits_per_sample(audio_codec_aw88298_t *codec, uint8_t bits)
 {
-    int ret = 0;
     int dac_iface = 0;
-    ret = aw88298_read_reg(codec, AW88298_I2SCTRL_REG06, &dac_iface);
+    int ret = aw88298_read_reg(codec, AW88298_I2SCTRL_REG06, &dac_iface);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
     dac_iface &= ~(0xF0);
     switch (bits) {
         case 16:
@@ -79,16 +82,18 @@ static int aw88298_set_bits_per_sample(audio_codec_aw88298_t *codec, uint8_t bit
             dac_iface |= 0xE0;
             break;
     }
-    ret |= aw88298_write_reg(codec, AW88298_I2SCTRL_REG06, dac_iface);
+    ret = aw88298_write_reg(codec, AW88298_I2SCTRL_REG06, dac_iface);
     ESP_LOGD(TAG, "Bits %d", bits);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
 static int aw88298_config_sample(audio_codec_aw88298_t *codec, int sample_rate)
 {
-    int ret = 0;
     int dac_iface = 0;
-    ret = aw88298_read_reg(codec, AW88298_I2SCTRL_REG06, &dac_iface);
+    int ret = aw88298_read_reg(codec, AW88298_I2SCTRL_REG06, &dac_iface);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
     dac_iface &= ~(0x0F);
     switch (sample_rate) {
         case 8000:
@@ -232,6 +237,7 @@ static int aw88298_open(const audio_hw_base_t *h, void *cfg, int cfg_size)
     }
     int ret = ESP_CODEC_DEV_OK;
     memcpy(&codec->cfg, codec_cfg, sizeof(aw88298_codec_cfg_t));
+    codec->in_reset = false;
     aw88298_reset(codec);
 
     ret |= aw88298_write_reg(codec, AW88298_RESET_REG00, 0x55aa);     // Reset chip
@@ -255,11 +261,15 @@ static int aw88298_close(const audio_hw_base_t *h)
     if (codec == NULL) {
         return ESP_CODEC_DEV_INVALID_ARG;
     }
+    int ret = ESP_CODEC_DEV_OK;
     if (codec->is_open) {
-        aw88298_stop(codec);
+        if (!codec->in_reset) {
+            ret = aw88298_stop(codec);
+        }
+        codec->enabled = false;
         codec->is_open = false;
     }
-    return ESP_CODEC_DEV_OK;
+    return ret;
 }
 
 static bool aw88298_is_open(const audio_hw_base_t *h)
@@ -289,6 +299,7 @@ static int aw88298_enable(const audio_codec_if_t *h, bool enable)
     if (enable) {
         if (reset_pin > 0 && codec->cfg.gpio_if) {
             ret |= codec->cfg.gpio_if->set(reset_pin, reset_active_low ? 1 : 0);
+            codec->in_reset = false;
             esp_codec_dev_sleep(10);
         }
         ret |= aw88298_start(codec);
@@ -297,6 +308,7 @@ static int aw88298_enable(const audio_codec_if_t *h, bool enable)
         if (reset_pin > 0 && codec->cfg.gpio_if) {
             esp_codec_dev_sleep(10);
             ret |= codec->cfg.gpio_if->set(reset_pin, reset_active_low ? 0 : 1);
+            codec->in_reset = true;
         }
     }
     if (ret == ESP_CODEC_DEV_OK) {

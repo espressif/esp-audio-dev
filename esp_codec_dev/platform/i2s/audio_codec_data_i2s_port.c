@@ -102,9 +102,11 @@ static void _port_group_clear_links_to_locked(i2s_port_group_t *group, i2s_data_
         if (cur != target) {
             if (cur->tx.peer_ref_target == target) {
                 _drop_peer_ref_link(&cur->tx, true);
+                cur->tx.peer_auto_enabled = false;
             }
             if (cur->rx.peer_ref_target == target) {
                 _drop_peer_ref_link(&cur->rx, false);
+                cur->rx.peer_auto_enabled = false;
             }
         }
         cur = cur->next;
@@ -145,6 +147,7 @@ int i2s_data_port_acquire_peer_ref(i2s_data_t *i2s_data, bool is_playback,
                 return ret;
             }
             change->target_enable_changed = true;
+            active_stream->peer_auto_enabled = true;
         }
         return ESP_CODEC_DEV_OK;
     }
@@ -173,6 +176,7 @@ int i2s_data_port_acquire_peer_ref(i2s_data_t *i2s_data, bool is_playback,
             return ret;
         }
         change->target_enable_changed = true;
+        active_stream->peer_auto_enabled = true;
     }
 
     if (change->reference_changed && change->previous_target != NULL) {
@@ -209,6 +213,7 @@ int i2s_data_port_restore_peer_ref(i2s_data_t *i2s_data, bool is_playback,
     }
 
     if (change->target_enable_changed && change->acquired_target != NULL) {
+        active_stream->peer_auto_enabled = false;
         i2s_chan_handle_t peer_channel = _get_channel_handle(change->acquired_target, !is_playback);
         bool currently_enabled = peer_channel != NULL && _is_enabled(peer_channel);
         if (currently_enabled != change->target_was_enabled) {
@@ -224,14 +229,19 @@ int i2s_data_port_restore_peer_ref(i2s_data_t *i2s_data, bool is_playback,
 int i2s_data_port_release_peer_ref(i2s_data_t *i2s_data, bool is_playback, bool disable_if_unused)
 {
     i2s_stream_state_t *active_stream = _get_stream_state(i2s_data, is_playback);
+    bool was_peer_auto_enabled = active_stream->peer_auto_enabled;
+    bool should_disable = disable_if_unused || was_peer_auto_enabled;
+    active_stream->peer_auto_enabled = false;
     i2s_data_t *ref_target = active_stream->peer_ref_target;
     if (ref_target != NULL) {
+        i2s_stream_state_t *target_stream = _get_stream_state(ref_target, !is_playback);
         // Follow the recorded target rather than asking the group again: the ref belongs to that
         // instance even if the group would now pick another peer, or none at all.
         _drop_peer_ref_link(active_stream, is_playback);
-        if (disable_if_unused) {
+        if (should_disable || target_stream->disable_pending) {
             i2s_chan_handle_t peer_channel = _get_channel_handle(ref_target, !is_playback);
             if (peer_channel && !_should_keep_running(ref_target, !is_playback)) {
+                target_stream->disable_pending = false;
                 return i2s_data_hw_enable(ref_target, !is_playback, false);
             }
         }
@@ -239,12 +249,13 @@ int i2s_data_port_release_peer_ref(i2s_data_t *i2s_data, bool is_playback, bool 
     }
     bool self_paired = false;
     i2s_data_t *peer_data = i2s_data_port_get_peer_ref_target(i2s_data, is_playback, &self_paired);
-    if (peer_data == NULL || !self_paired) {
+    if (peer_data == NULL || (!self_paired && !was_peer_auto_enabled)) {
         return ESP_CODEC_DEV_OK;
     }
-    if (disable_if_unused) {
+    if (should_disable) {
         i2s_chan_handle_t peer_channel = _get_channel_handle(peer_data, !is_playback);
         if (peer_channel && !_should_keep_running(peer_data, !is_playback)) {
+            _get_stream_state(peer_data, !is_playback)->disable_pending = false;
             return i2s_data_hw_enable(peer_data, !is_playback, false);
         }
     }

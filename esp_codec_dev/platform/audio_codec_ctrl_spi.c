@@ -5,6 +5,8 @@
  * See LICENSE file for details.
  */
 
+#include <string.h>
+
 #include "driver/spi_common.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
@@ -17,10 +19,11 @@
 
 static const char *TAG = "SPI_IF";
 
+#define DEFAULT_SPI_CLOCK_HZ  (1000000)
+
 typedef struct {
     audio_codec_ctrl_if_t  base;
     bool                   is_open;
-    uint8_t                port;
     int16_t                cs_pin;
     spi_device_handle_t    spi_handle;
 } spi_ctrl_t;
@@ -31,9 +34,11 @@ static int _spi_ctrl_open(const audio_codec_ctrl_if_t *ctrl, void *cfg, int cfg_
                         ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle or configuration");
     spi_ctrl_t *spi_ctrl = (spi_ctrl_t *)ctrl;
     audio_codec_spi_cfg_t *spi_cfg = (audio_codec_spi_cfg_t *)cfg;
-    uint32_t speed = spi_cfg->clock_speed ? spi_cfg->clock_speed : 1000000;
+    ESP_RETURN_ON_FALSE(spi_cfg->spi_port < SPI_HOST_MAX,
+                        ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid SPI host port %u", spi_cfg->spi_port);
+    uint32_t speed = spi_cfg->clock_speed ? spi_cfg->clock_speed : DEFAULT_SPI_CLOCK_HZ;
     spi_device_interface_config_t dev_cfg = {
-        .clock_speed_hz = speed,  // Clock out at 10 MHz
+        .clock_speed_hz = speed,  // Default 1 MHz when clock_speed is 0
         .mode = 0,                // SPI mode 0
         .queue_size = 6,          // queue 6 transactions at a time
     };
@@ -57,23 +62,44 @@ static bool _spi_ctrl_is_open(const audio_codec_ctrl_if_t *ctrl)
     return false;
 }
 
+static esp_err_t _spi_send_addr(spi_device_handle_t spi_handle, int addr, int addr_len)
+{
+    if (addr_len <= 0) {
+        return ESP_OK;
+    }
+    const uint8_t *p = (const uint8_t *)&addr;
+    while (addr_len >= 2) {
+        spi_transaction_t t = {0};
+        t.length = 2 * 8;
+        t.tx_buffer = p;
+        esp_err_t ret = spi_device_transmit(spi_handle, &t);
+        if (ret != ESP_OK) {
+            return ret;
+        }
+        p += 2;
+        addr_len -= 2;
+    }
+    if (addr_len == 1) {
+        spi_transaction_t t = {0};
+        t.length = 8;
+        t.tx_buffer = p;
+        return spi_device_transmit(spi_handle, &t);
+    }
+    return ESP_OK;
+}
+
 static int _spi_ctrl_read_reg(const audio_codec_ctrl_if_t *ctrl, int addr, int addr_len, void *data, int data_len)
 {
     spi_ctrl_t *spi_ctrl = (spi_ctrl_t *)ctrl;
-    ESP_RETURN_ON_FALSE(spi_ctrl && data, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle or data");
+    ESP_RETURN_ON_FALSE(spi_ctrl && addr_len >= 0 && addr_len <= (int)sizeof(addr) &&
+                            data_len >= 0 && (data_len == 0 || data != NULL),
+                        ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle, length, or data");
     ESP_RETURN_ON_FALSE(spi_ctrl->is_open, ESP_CODEC_DEV_WRONG_STATE, TAG, "SPI control not open");
 
-    esp_err_t ret = ESP_OK;
-    if (addr_len) {
-        uint16_t *v = (uint16_t *)&addr;
-        while (addr_len >= 2) {
-            spi_transaction_t t = {0};
-            t.length = 2 * 8;
-            t.tx_buffer = v;
-            ret = spi_device_transmit(spi_ctrl->spi_handle, &t);
-            v++;
-            addr_len -= 2;
-        }
+    esp_err_t ret = _spi_send_addr(spi_ctrl->spi_handle, addr, addr_len);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "SPI address transmit failed: err=%s", esp_err_to_name(ret));
+        return ESP_CODEC_DEV_READ_FAIL;
     }
     if (data_len) {
         spi_transaction_t t = {0};
@@ -81,41 +107,45 @@ static int _spi_ctrl_read_reg(const audio_codec_ctrl_if_t *ctrl, int addr, int a
         t.rxlength = data_len * 8;
         t.rx_buffer = data;
         ret = spi_device_transmit(spi_ctrl->spi_handle, &t);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "SPI read data failed: err=%s", esp_err_to_name(ret));
+            return ESP_CODEC_DEV_READ_FAIL;
+        }
     }
-    return ret == ESP_OK ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
+    return ESP_CODEC_DEV_OK;
 }
 
 static int _spi_ctrl_write_reg(const audio_codec_ctrl_if_t *ctrl, int addr, int addr_len, void *data, int data_len)
 {
     spi_ctrl_t *spi_ctrl = (spi_ctrl_t *)ctrl;
-    ESP_RETURN_ON_FALSE(spi_ctrl && data, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle or data");
+    ESP_RETURN_ON_FALSE(spi_ctrl && addr_len >= 0 && addr_len <= (int)sizeof(addr) &&
+                            data_len >= 0 && (data_len == 0 || data != NULL),
+                        ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle, length, or data");
     ESP_RETURN_ON_FALSE(spi_ctrl->is_open, ESP_CODEC_DEV_WRONG_STATE, TAG, "SPI control not open");
 
-    esp_err_t ret = ESP_OK;
-    if (addr_len) {
-        uint16_t *v = (uint16_t *)&addr;
-        while (addr_len >= 2) {
-            spi_transaction_t t = {0};
-            t.length = 2 * 8;
-            t.tx_buffer = v;
-            ret = spi_device_transmit(spi_ctrl->spi_handle, &t);
-            v++;
-            addr_len -= 2;
-        }
+    esp_err_t ret = _spi_send_addr(spi_ctrl->spi_handle, addr, addr_len);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "SPI address transmit failed: err=%s", esp_err_to_name(ret));
+        return ESP_CODEC_DEV_WRITE_FAIL;
     }
     if (data_len) {
         spi_transaction_t t = {0};
         t.length = data_len * 8;
         t.tx_buffer = data;
         ret = spi_device_transmit(spi_ctrl->spi_handle, &t);
+        if (ret != ESP_OK) {
+            ESP_LOGE(TAG, "SPI write data failed: err=%s", esp_err_to_name(ret));
+            return ESP_CODEC_DEV_WRITE_FAIL;
+        }
     }
-    return ret == ESP_OK ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
+    return ESP_CODEC_DEV_OK;
 }
 
 static int _spi_ctrl_get_info(const audio_codec_ctrl_if_t *ctrl, audio_codec_ctrl_info_t *info)
 {
     ESP_RETURN_ON_FALSE(ctrl && info, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle or info");
     spi_ctrl_t *spi_ctrl = (spi_ctrl_t *)ctrl;
+    memset(info, 0, sizeof(*info));
     info->type = AUDIO_CODEC_CTRL_SPI;
     info->spi.cs_pin = spi_ctrl->cs_pin;
     return ESP_CODEC_DEV_OK;
@@ -128,6 +158,11 @@ static int _spi_ctrl_close(const audio_codec_ctrl_if_t *ctrl)
     int ret = 0;
     if (spi_ctrl->spi_handle) {
         ret = spi_bus_remove_device(spi_ctrl->spi_handle);
+        if (ret == ESP_OK) {
+            spi_ctrl->spi_handle = NULL;
+        } else {
+            ESP_LOGE(TAG, "SPI remove device failed: err=%s", esp_err_to_name(ret));
+        }
     }
     spi_ctrl->is_open = false;
     return ret == ESP_OK ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;

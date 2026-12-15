@@ -311,8 +311,11 @@ static int cjc8910_close(const audio_hw_base_t *h)
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     cjc8910_pa_power(codec, PA_DISABLE);
-    ret |= cjc8910_write_reg(codec, CJC8910_R15_RESET, 0x00);
-    codec->is_open = false;
+    if (codec->is_open) {
+        ret |= cjc8910_write_reg(codec, CJC8910_R15_RESET, 0x00);
+        codec->enabled = false;
+        codec->is_open = false;
+    }
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
@@ -328,12 +331,21 @@ static int cjc8910_dac_enable(const audio_codec_if_t *h, bool enable)
     if (codec->enabled == enable) {
         return ESP_CODEC_DEV_OK;
     }
+    int ret = ESP_CODEC_DEV_OK;
     if (enable) {
-        cjc8910_mute_output(h, 0x01, false);
         cjc8910_pa_power(codec, PA_ENABLE);
+        ret = cjc8910_mute_output(h, 0x01, false);
+        if (ret != ESP_CODEC_DEV_OK) {
+            cjc8910_pa_power(codec, PA_DISABLE);
+            return ret;
+        }
     } else {
         cjc8910_pa_power(codec, PA_DISABLE);
-        cjc8910_mute_output(h, 0x01, true);
+        codec->enabled = false;
+        ret = cjc8910_mute_output(h, 0x01, true);
+        if (ret != ESP_CODEC_DEV_OK) {
+            return ret;
+        }
     }
     codec->enabled = enable;
     return ESP_CODEC_DEV_OK;

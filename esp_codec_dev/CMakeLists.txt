@@ -149,9 +149,10 @@ if(esp_codec_dev_version)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC ESP_CODEC_DEV_VERSION=\"${esp_codec_dev_version}\")
 endif()
 
-# Library only support xtensa
+# Library only supports Xtensa
 if (CONFIG_CODEC_ZL38063_SUPPORT)
-  if (NOT ((CONFIG_IDF_TARGET STREQUAL "esp32c6") OR (CONFIG_IDF_TARGET STREQUAL "esp32c3") OR (CONFIG_IDF_TARGET STREQUAL "esp32p4")))
+  idf_build_get_property(target_arch IDF_TARGET_ARCH)
+  if (target_arch STREQUAL "xtensa")
     target_link_libraries(${COMPONENT_TARGET} INTERFACE "-L${CMAKE_CURRENT_LIST_DIR}/device/zl38063/firmware")
     target_link_libraries(${COMPONENT_TARGET} INTERFACE firmware)
   endif()

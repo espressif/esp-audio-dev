@@ -28,15 +28,21 @@ endif()
 
 set(srcs
         "app/test_app_main.c"
-        "mock/test_my_codec.c"
-        "mock/test_layout_mock.c"
-        "mock/test_adc_label.c"
-        "mock/test_bus_interface_mock.c"
         "common/test_board_periph.c"
         "mock/test_codec_print.c"
         "common/my_codec.c"
         "common/my_codec_proc.c"
 )
+
+if(NOT CONFIG_IDF_TARGET_ESP32P4)
+    list(APPEND srcs
+            "mock/test_my_codec.c"
+            "mock/test_layout_mock.c"
+            "mock/test_adc_label.c"
+            "mock/test_bus_interface_mock.c"
+            "mock/test_sw_vol.c"
+    )
+endif()
 
 # list(APPEND srcs "mock/test_data_convert.c")
 

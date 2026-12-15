@@ -365,6 +365,7 @@ static int _read_with_convert(codec_dev_t *dev, void *data, int len,
     if (frame_info.cur_ch_num != frame_info.req_ch_num) {
         recv_data = (uint8_t *)malloc(frame_info.bus_len);
         if (recv_data == NULL) {
+            ESP_LOGE(TAG, "Allocate layout buffer failed: size=%d", frame_info.bus_len);
             return ESP_CODEC_DEV_NO_MEM;
         }
     }
@@ -398,6 +399,14 @@ static int _read_with_convert(codec_dev_t *dev, void *data, int len,
     return ret;
 }
 
+static int _apply_sw_vol(codec_dev_t *dev, uint8_t *buf, int len)
+{
+    if (dev->sw_vol && dev->sw_vol->process) {
+        return dev->sw_vol->process(dev->sw_vol, buf, len, buf, len);
+    }
+    return ESP_CODEC_DEV_OK;
+}
+
 static int _write_direct(codec_dev_t *dev, void *data, int len)
 {
     const audio_codec_data_if_t *data_if = dev->data_if;
@@ -405,10 +414,12 @@ static int _write_direct(codec_dev_t *dev, void *data, int len)
         ESP_LOGE(TAG, "Data interface write is not supported");
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
-    if (dev->sw_vol) {
-        dev->sw_vol->process(dev->sw_vol, (uint8_t *)data, len, (uint8_t *)data, len);
+    int ret = _apply_sw_vol(dev, (uint8_t *)data, len);
+    if (ret != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "Failed to apply software volume, ret=0x%x", ret);
+        return ret;
     }
-    int ret = data_if->write(data_if, (uint8_t *)data, len);
+    ret = data_if->write(data_if, (uint8_t *)data, len);
     if (ret != ESP_CODEC_DEV_OK) {
         ESP_LOGE(TAG, "Failed to write audio data, ret=0x%x", ret);
     }
@@ -433,6 +444,7 @@ static int _write_with_convert(codec_dev_t *dev, void *data, int len,
     if (frame_info.cur_ch_num != frame_info.req_ch_num) {
         send_data = (uint8_t *)malloc(frame_info.bus_len);
         if (send_data == NULL) {
+            ESP_LOGE(TAG, "Allocate layout buffer failed: size=%d", frame_info.bus_len);
             return ESP_CODEC_DEV_NO_MEM;
         }
     }
@@ -452,9 +464,9 @@ static int _write_with_convert(codec_dev_t *dev, void *data, int len,
     };
     ret = codec_dev_data_cvt_layout(&src, &dst);
     if (ret == ESP_CODEC_DEV_OK) {
-        if (dev->sw_vol) {
-            dev->sw_vol->process(dev->sw_vol, send_data, frame_info.bus_len, send_data, frame_info.bus_len);
-        }
+        ret = _apply_sw_vol(dev, send_data, frame_info.bus_len);
+    }
+    if (ret == ESP_CODEC_DEV_OK) {
         ret = data_if->write(data_if, send_data, frame_info.bus_len);
     }
     if (send_data != (uint8_t *)data) {
@@ -705,29 +717,39 @@ int codec_dev_layout_reconfigure_hw(codec_dev_t *dev, const esp_codec_dev_channe
     const audio_codec_data_if_t *data_if = dev->data_if;
     esp_codec_dev_sample_info_t old_fs = dev->fs;
     esp_codec_dev_sample_info_t new_fs = *hw_fs;
+    bool adc_disabled = false;
+    bool dac_disabled = false;
+    bool data_if_disabled = false;
     bool adc_enabled = false;
     bool dac_enabled = false;
     bool data_if_enabled = false;
+    bool sw_vol_reopened = false;
     int ret = ESP_CODEC_DEV_OK;
     ESP_LOGI(TAG, "Reconfigure hardware to ch_num=%d and ch_mask=0x%x", new_fs.channel, new_fs.channel_mask);
 
     /* Logical close: disable codec and data_if */
     if (codec) {
         if (dev->input_opened && codec->adc_if && codec->adc_if->ops.enable) {
-            if (codec->adc_if->ops.enable(codec, false) != ESP_CODEC_DEV_OK) {
-                return ESP_CODEC_DEV_DRV_ERR;
+            ret = codec->adc_if->ops.enable(codec, false);
+            if (ret != ESP_CODEC_DEV_OK) {
+                return ret;
             }
+            adc_disabled = true;
         }
         if (dev->output_opened && codec->dac_if && codec->dac_if->ops.enable) {
-            if (codec->dac_if->ops.enable(codec, false) != ESP_CODEC_DEV_OK) {
-                return ESP_CODEC_DEV_DRV_ERR;
+            ret = codec->dac_if->ops.enable(codec, false);
+            if (ret != ESP_CODEC_DEV_OK) {
+                goto reconfig_rollback_disabled;
             }
+            dac_disabled = true;
         }
     }
     if (data_if->enable) {
-        if (data_if->enable(data_if, dev->dev_caps, false) != ESP_CODEC_DEV_OK) {
-            return ESP_CODEC_DEV_DRV_ERR;
+        ret = data_if->enable(data_if, dev->dev_caps, false);
+        if (ret != ESP_CODEC_DEV_OK) {
+            goto reconfig_rollback_disabled;
         }
+        data_if_disabled = true;
     }
     /* Logical open: configure and enable bus clocks before configuring and enabling the codec */
     if (data_if->set_fmt) {
@@ -749,8 +771,7 @@ int codec_dev_layout_reconfigure_hw(codec_dev_t *dev, const esp_codec_dev_channe
     }
     if (codec && codec->hw_base.set_fs) {
         ret = codec->hw_base.set_fs(&codec->hw_base, &new_fs, dev->dev_caps);
-        if (ret != 0) {
-            ret = ESP_CODEC_DEV_NOT_SUPPORT;
+        if (ret != ESP_CODEC_DEV_OK) {
             goto reconfig_rollback;
         }
     }
@@ -771,8 +792,18 @@ int codec_dev_layout_reconfigure_hw(codec_dev_t *dev, const esp_codec_dev_channe
         }
     }
 
+    if (dev->output_opened && dev->sw_vol && dev->sw_vol->open) {
+        ret = dev->sw_vol->open(dev->sw_vol, &new_fs, CODEC_DEV_VOL_TRANSITION_MS);
+        if (ret != ESP_CODEC_DEV_OK) {
+            goto reconfig_rollback;
+        }
+        sw_vol_reopened = true;
+    }
+
     dev->fs = new_fs;
-    codec_dev_apply_vol_mute(dev);
+    if (codec_dev_apply_vol_mute(dev) != ESP_CODEC_DEV_OK) {
+        ESP_LOGW(TAG, "Reconfigure: apply volume or mute failed");
+    }
     dev->set_map = *map;
     dev->cur_map = *map;
     ESP_LOGI(TAG, "Applied map 0x%lX with ch_num=%d, ch_mask=0x%x",
@@ -802,7 +833,7 @@ reconfig_rollback:
             bus_restored = false;
         }
     }
-    if (bus_restored && data_if->enable) {
+    if (bus_restored && data_if_disabled && data_if->enable) {
         int enable_ret = data_if->enable(data_if, dev->dev_caps, true);
         if (enable_ret != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "Reconfigure rollback failed: restore enable ret=%d", enable_ret);
@@ -815,18 +846,49 @@ reconfig_rollback:
         codec_dev_apply_sysclk(dev);
         if (bus_restored) {
             if (codec->hw_base.set_fs) {
-                codec->hw_base.set_fs(&codec->hw_base, &old_fs, dev->dev_caps);
+                int fs_ret = codec->hw_base.set_fs(&codec->hw_base, &old_fs, dev->dev_caps);
+                if (fs_ret != ESP_CODEC_DEV_OK) {
+                    ESP_LOGW(TAG, "Reconfigure rollback: restore codec fs failed, ret=0x%x", fs_ret);
+                }
             }
             if (dev->input_opened && codec->adc_if && codec->adc_if->ops.enable) {
-                codec->adc_if->ops.enable(codec, true);
+                int en_ret = codec->adc_if->ops.enable(codec, true);
+                if (en_ret != ESP_CODEC_DEV_OK) {
+                    ESP_LOGW(TAG, "Reconfigure rollback: restore ADC enable failed, ret=0x%x", en_ret);
+                }
             }
             if (dev->output_opened && codec->dac_if && codec->dac_if->ops.enable) {
-                codec->dac_if->ops.enable(codec, true);
+                int en_ret = codec->dac_if->ops.enable(codec, true);
+                if (en_ret != ESP_CODEC_DEV_OK) {
+                    ESP_LOGW(TAG, "Reconfigure rollback: restore DAC enable failed, ret=0x%x", en_ret);
+                }
             }
+        }
+    }
+    if (bus_restored && sw_vol_reopened && dev->sw_vol && dev->sw_vol->open) {
+        (void)dev->sw_vol->open(dev->sw_vol, &old_fs, CODEC_DEV_VOL_TRANSITION_MS);
+    }
+    if (bus_restored && (codec != NULL || sw_vol_reopened)) {
+        if (codec_dev_apply_vol_mute(dev) != ESP_CODEC_DEV_OK) {
+            ESP_LOGW(TAG, "Reconfigure rollback: restore volume or mute failed");
         }
     }
     if (bus_restored == false) {
         ESP_LOGE(TAG, "Reconfigure rollback left the audio path down, close and reopen the device");
+    }
+    return ret;
+
+reconfig_rollback_disabled:
+    if (codec) {
+        if (adc_disabled && codec->adc_if && codec->adc_if->ops.enable) {
+            codec->adc_if->ops.enable(codec, true);
+        }
+        if (dac_disabled && codec->dac_if && codec->dac_if->ops.enable) {
+            codec->dac_if->ops.enable(codec, true);
+        }
+        if (adc_disabled || dac_disabled) {
+            (void)codec_dev_apply_vol_mute(dev);
+        }
     }
     return ret;
 }

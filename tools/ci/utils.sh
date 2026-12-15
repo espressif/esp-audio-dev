@@ -644,9 +644,15 @@ function _ci_idf_build_preview_args() {
   esac
 }
 
-# ci-tools apps_build_backend.py calls ``idf.py set-target <chip>`` without
-# ``--preview``. Preview targets (esp32s31) require it or set-target exits 2.
-# Patch the job-local clone only when building S31 (idempotent).
+# Some ci-tools versions call ``idf.py set-target <chip>`` from
+# apps_build_backend.py without ``--preview``; preview targets (esp32s31) then
+# abort with "You have to append '--preview'". IDF only enforces that check
+# inside the set_target action.
+# ci-tools >= b873b7ac ("Always emit the full test matrix and speed up app
+# builds") dropped the set-target step and builds with
+# ``idf.py ... -DIDF_TARGET=<chip> build``; that path is not preview-gated, so
+# nothing needs patching. Detect the actual call (docstrings also mention
+# "set-target") and only patch when it still exists in the job-local clone.
 function _ci_patch_ci_tools_preview_set_target() {
   [[ "${IDF_TARGET:-}" == "esp32s31" ]] || return 0
   local backend="${CI_TOOLS_PATH}/ci/app_service/apps_build_backend.py"
@@ -654,30 +660,58 @@ function _ci_patch_ci_tools_preview_set_target() {
     echo "[WARN] ${backend} not found; cannot patch idf.py --preview for set-target" >&2
     return 0
   fi
-  if grep -q "esp-audio-dev: inject idf.py --preview" "${backend}" 2>/dev/null; then
-    return 0
-  fi
   python3 - "${backend}" <<'PY'
-from pathlib import Path
+import re
 import sys
+from pathlib import Path
 
 path = Path(sys.argv[1])
 text = path.read_text()
+marker = '# esp-audio-dev: inject idf.py --preview'
+if marker in text:
+    sys.exit(0)
+
+# Match the real subprocess argument ``'set-target', chip``; plain prose such as
+# "``idf.py set-target``" in the module docstring must not count.
+if not re.search(r"""['"]set-target['"]\s*,""", text):
+    print(f'[OK] {path} no longer calls idf.py set-target; --preview patch not needed')
+    sys.exit(0)
+
 needle = (
     "cmd_set_target = base_cmd + ['-B', str(build_abs), '-C', str(work_abs), "
     "'set-target', chip]"
 )
-if needle not in text:
-    raise SystemExit(f'patch failed: expected set-target line not found in {path}')
 repl = (
-    "# esp-audio-dev: inject idf.py --preview for preview targets (e.g. esp32s31)\n"
+    marker + ' for preview targets (e.g. esp32s31)\n'
     "        cmd_set_target = (\n"
     "            base_cmd + ['--preview', '-B', str(build_abs), '-C', str(work_abs), "
     "'set-target', chip]\n"
     "        )"
 )
-path.write_text(text.replace(needle, repl, 1))
-print(f'[OK] Patched {path} to pass idf.py --preview before set-target')
+if needle in text:
+    path.write_text(text.replace(needle, repl, 1))
+    print(f'[OK] Patched {path} to pass idf.py --preview before set-target')
+    sys.exit(0)
+
+# set-target is present but the command was reformatted: fall back to adding
+# --preview to the shared idf.py prefix so every invocation is preview-enabled.
+base_re = re.compile(r'^([ \t]*)base_cmd = \[sys\.executable, str\(IDF_PY\)\]', re.M)
+base_match = base_re.search(text)
+if base_match:
+    indent = base_match.group(1)
+    patched = (
+        f'{indent}{marker} for preview targets (e.g. esp32s31)\n'
+        f"{indent}base_cmd = [sys.executable, str(IDF_PY), '--preview']"
+    )
+    path.write_text(text[: base_match.start()] + patched + text[base_match.end() :])
+    print(f'[OK] Patched {path} base_cmd to always pass idf.py --preview')
+    sys.exit(0)
+
+print(
+    f'[WARN] set-target call found but no known anchor in {path}; '
+    'idf.py --preview patch skipped',
+    file=sys.stderr,
+)
 PY
 }
 
