@@ -35,6 +35,7 @@ int audio_codec_adc_enable(const audio_codec_if_t *h, bool enable);
  * @return
  *       - ESP_CODEC_DEV_OK           On success
  *       - ESP_CODEC_DEV_INVALID_ARG  h is NULL or ADC mute operation is unavailable
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  ADC mute control is not supported by codec
  */
 int audio_codec_adc_mute(const audio_codec_if_t *h, int ch_mask, bool mute);
 
@@ -48,6 +49,7 @@ int audio_codec_adc_mute(const audio_codec_if_t *h, int ch_mask, bool mute);
  * @return
  *       - ESP_CODEC_DEV_OK           On success
  *       - ESP_CODEC_DEV_INVALID_ARG  h is NULL or ADC gain operation is unavailable
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  ADC gain control is not supported by codec
  */
 int audio_codec_adc_set_vol(const audio_codec_if_t *h, int ch_mask, float db);
 

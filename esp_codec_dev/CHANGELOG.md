@@ -1,18 +1,24 @@
 # Changelog
 
-## Unreleased
+## v2.0.0-rc1
 
 ### Feature
 
+- Added `esp_audio_hw_vad_enter_sleep()` to switch a codec to its own low-power clock for VAD listening, so the audio clock and capture path can stay powered down while detection runs.
 - Added optional `audio_hw_base_t.set_sysclk` and `esp_codec_dev_sys_clk_info_t` so a codec can cache the committed I2S geometry (`sample_rate`, `mclk_hz`, `bclk_hz`, `total_slot`) before `set_fs`.
 - Added `esp_codec_dev_set_adc_label()` to update copied ADC channel labels while the input path is closed.
 - Implemented `audio_hw_base_t.get_caps` for ES7243, ES7243E, ES8156, ES8374, ES8388, AW88298, TAS5805M, ZL38063, and CJC8910.
 - Added `esp_codec_dev_capability_t.name` so `esp_codec_dev_get_caps()` can return a static codec name for display.
 - Added 8/24/32-bit PCM support, saturation clamping, and fixed-point gain ramping in the built-in software volume processor.
 - Added standard MCLK multiple clock entries (including 24 kHz on ES8389, ES8311, and ES7210) to codec clock coefficient tables.
+- Added optional `audio_hw_base_t.get_mclk_multiple` so codecs with frame-dependent MCLK multiples can resolve `sample_info.mclk_multiple` and `esp_audio_hw_vad_cfg_t.ref_clk_hz` automatically when left at `0`.
+- Defined `esp_audio_hw_vad_cfg_t.channel_num` as the actual ADC capture channel count instead of capture channel count minus one.
 
 ### Bug Fixed
 
+- Fixed `esp_audio_hw_vad_init()` reconfiguring active I2S streams. It now checks reference clock compatibility and reports temporary clock setup and cleanup errors.
+- Cached per-channel input gain in `codec_dev_t.mic_ch_gain` so `codec_dev_apply_vol_mute()` preserves per-channel gains set via `esp_codec_dev_set_in_channel_gain()` before `esp_codec_dev_open()`.
+- Fixed `ESP_CODEC_DEV_TYPE_IN_OUT` self-duplex so `esp_codec_dev_close()` disables the I2S master channel; previously the master could stay enabled after close.
 - Fixed repeated samples on ES8389 in `no_mclk` mode, where adjacent samples on the same channel had the same value. The codec clock now derives from the actual I2S frame width (`total_slot * slot_bit`) instead of the incorrect `bits_per_sample * 4`.
 - Fixed GPIO setup for pins beyond the SoC GPIO range. `audio_codec_new_gpio()` skips `gpio_config()` when the pin number is greater than or equal to `GPIO_NUM_MAX` and returns success, so an IO expander pin is not rejected.
 - Temporarily bypassed the ES8311 ADC/DAC independent stop sequences because the vendor has not yet provided a validated register configuration.
@@ -21,6 +27,10 @@
 - Fixed I2S auto-enabled peer master channel teardown, and SPI host/length validation and error aggregation.
 - Fixed UAC dual-role disconnect handle leaks, transfer error teardown, capability table truncation, duplicate role binding, and oversized writes.
 - Fixed ES83xx PA disable on enable failure, ES7243E negative dB conversion, and ZL38063 architecture link filtering.
+- Fixed full-duplex I2S MCLK loss when a slave reconfigures while its master is idle, and unified idle peer alignment into the reconfiguration plan.
+- Fixed full-duplex I2S slot misalignment during bus reconfiguration, typical cases include:
+  - stopping and restarting an enabled peer when the active stream changes shared TDM clock or frame geometry (`mode`, `sample_rate`, `mclk_multiple`, `slot_bit`, or `total_frame_bits`)
+  - stopping and restarting an enabled active stream when the peer bus configuration is updated
 
 ## v2.0.0-beta5
 

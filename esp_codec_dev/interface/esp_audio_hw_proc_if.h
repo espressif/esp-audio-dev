@@ -118,6 +118,7 @@ typedef struct esp_audio_hw_vad_t esp_audio_hw_vad_t;
 struct esp_audio_hw_vad_t {
     int (*init)(const audio_hw_base_t *h, const esp_audio_hw_vad_cfg_t *cfg);                  /*!< Configure VAD */
     int (*enable)(const audio_hw_base_t *h, bool enable, bool output_enable);                  /*!< Enable VAD and optional output */
+    int (*enter_sleep)(const audio_hw_base_t *h);                                              /*!< Prepare low-power VAD without starting it */
     int (*reset)(const audio_hw_base_t *h);                                                    /*!< Reset VAD state */
     int (*get_status)(const audio_hw_base_t *h, esp_audio_hw_vad_status_t *status);            /*!< Get VAD status */
     int (*set_event_cb)(const audio_hw_base_t *h, esp_audio_hw_vad_event_cb_t cb, void *arg);  /*!< Set event callback */

@@ -18,6 +18,7 @@
 #include "codec_dev_data_cvt.h"
 #endif  /* CONFIG_IDF_TARGET_ESP32 */
 #include "audio_codec_data_i2s_priv.h"
+#include "codec_dev_priv.h"
 #include "esp_codec_dev_defaults.h"
 #include "esp_codec_dev_os.h"
 
@@ -188,11 +189,11 @@ static int _i2s_data_enable_locked(i2s_data_t *i2s_data, bool is_playback, bool 
             active_stream->req_enable = false;
         }
     } else {
-        active_stream->req_enable = false;
         ret = i2s_data_port_release_peer_ref(i2s_data, is_playback, false);
         if (ret != ESP_CODEC_DEV_OK) {
             return ret;
         }
+        active_stream->req_enable = false;
         if (_should_keep_running(i2s_data, is_playback)) {
             _set_pending(i2s_data, is_playback);
             return ESP_CODEC_DEV_OK;
@@ -230,6 +231,72 @@ static int _i2s_data_enable_locked(i2s_data_t *i2s_data, bool is_playback, bool 
     return ret;
 }
 
+/* A paired clock handle does not grant ownership of the other direction.
+ * Never reconfigure or explicitly claim a channel in use by another instance. */
+static bool _i2s_data_conflicts(i2s_data_t *data, esp_codec_dev_type_t dir)
+{
+    if (dir == ESP_CODEC_DEV_TYPE_IN_OUT && (data->tx.auto_paired || data->rx.auto_paired)) {
+        return true;
+    }
+    for (i2s_data_t *other = data->port_group->instances; other; other = other->next) {
+        if (other == data) {
+            continue;
+        }
+        if (((dir & ESP_CODEC_DEV_TYPE_IN) && other->rx.req_enable && other->rx.handle == data->rx.handle) ||
+            ((dir & ESP_CODEC_DEV_TYPE_OUT) && other->tx.req_enable && other->tx.handle == data->tx.handle) ||
+            (dir == ESP_CODEC_DEV_TYPE_IN_OUT && (other->tx.peer_ref_target == data || other->rx.peer_ref_target == data))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int _i2s_data_enable_self_duplex(i2s_data_t *i2s_data, bool enable)
+{
+    if (!i2s_data->tx.handle || !i2s_data->rx.handle) {
+        return ESP_CODEC_DEV_NOT_FOUND;
+    }
+    i2s_chan_info_t tx = {0}, rx = {0};
+    if (i2s_channel_get_info(i2s_data->tx.handle, &tx) != ESP_OK ||
+        i2s_channel_get_info(i2s_data->rx.handle, &rx) != ESP_OK) {
+        return ESP_CODEC_DEV_DRV_ERR;
+    }
+    /* Older IDF versions report both as master. TX supplies clocks in that case. */
+    bool tx_is_master = tx.role == I2S_ROLE_MASTER;
+    bool first_is_playback = enable ? tx_is_master : !tx_is_master;
+    int first_ret = i2s_data_hw_enable(i2s_data, first_is_playback, enable);
+    if (first_ret != ESP_CODEC_DEV_OK) {
+        return first_ret;
+    }
+    int second_ret = i2s_data_hw_enable(i2s_data, !first_is_playback, enable);
+    if (second_ret != ESP_CODEC_DEV_OK) {
+        bool was_enabled = first_is_playback ? tx.is_enabled : rx.is_enabled;
+        if (enable && !was_enabled) {
+            i2s_data_hw_enable(i2s_data, first_is_playback, false);
+        }
+        return second_ret;
+    }
+
+    i2s_data->tx.req_enable = enable;
+    i2s_data->rx.req_enable = enable;
+    i2s_data->tx.peer_auto_enabled = false;
+    i2s_data->rx.peer_auto_enabled = false;
+    i2s_data->tx.disable_pending = false;
+    i2s_data->rx.disable_pending = false;
+    i2s_data->tx.ext_ref_count = 0;
+    i2s_data->rx.ext_ref_count = 0;
+    i2s_data->tx.peer_ref_target = NULL;
+    i2s_data->rx.peer_ref_target = NULL;
+    if (enable && tx_is_master) {
+        i2s_data->rx.peer_ref_target = i2s_data;
+        i2s_data->tx.ext_ref_count = 1;
+    } else if (enable && rx.role == I2S_ROLE_MASTER) {
+        i2s_data->tx.peer_ref_target = i2s_data;
+        i2s_data->rx.ext_ref_count = 1;
+    }
+    return ESP_CODEC_DEV_OK;
+}
+
 static int _i2s_data_enable(const audio_codec_data_if_t *h, esp_codec_dev_type_t dev_type, bool enable)
 {
     i2s_data_t *i2s_data = (i2s_data_t *)h;
@@ -243,17 +310,10 @@ static int _i2s_data_enable(const audio_codec_data_if_t *h, esp_codec_dev_type_t
     if (ret != ESP_CODEC_DEV_OK) {
         return ret;
     }
-    if (dev_type == ESP_CODEC_DEV_TYPE_IN_OUT) {
-        int first_ret = _i2s_data_enable_locked(i2s_data, true, enable);
-        if (enable && first_ret != ESP_CODEC_DEV_OK) {
-            _i2s_data_unlock(i2s_data);
-            return first_ret;
-        }
-        int second_ret = _i2s_data_enable_locked(i2s_data, false, enable);
-        if (enable && second_ret != ESP_CODEC_DEV_OK) {
-            (void)_i2s_data_enable_locked(i2s_data, true, false);
-        }
-        ret = first_ret != ESP_CODEC_DEV_OK ? first_ret : second_ret;
+    if (enable && _i2s_data_conflicts(i2s_data, dev_type)) {
+        ret = ESP_CODEC_DEV_WRONG_STATE;
+    } else if (dev_type == ESP_CODEC_DEV_TYPE_IN_OUT) {
+        ret = _i2s_data_enable_self_duplex(i2s_data, enable);
     } else {
         bool is_playback = dev_type & ESP_CODEC_DEV_TYPE_OUT ? true : false;
         ret = _i2s_data_enable_locked(i2s_data, is_playback, enable);
@@ -311,7 +371,9 @@ static int _i2s_data_set_fmt(const audio_codec_data_if_t *h, esp_codec_dev_type_
         /* _i2s_data_lock already logged */
         return ret;
     }
-    if (dev_type == ESP_CODEC_DEV_TYPE_IN_OUT) {
+    if (_i2s_data_conflicts(i2s_data, dev_type)) {
+        ret = ESP_CODEC_DEV_WRONG_STATE;
+    } else if (dev_type == ESP_CODEC_DEV_TYPE_IN_OUT) {
         ret = i2s_data_reconfig_apply_self_duplex(i2s_data, &app_fs);
         if (ret == ESP_CODEC_DEV_OK) {
             *fs = i2s_data->rx.app_fs;
@@ -520,6 +582,62 @@ static int _i2s_data_get_fmt(const audio_codec_data_if_t *h, esp_codec_dev_type_
         ret = i2s_data_hw_get_fs(channel, fs);
     }
     _i2s_data_unlock(i2s_data);
+    return ret;
+}
+
+/* A board can start I2S before creating a codec device. Check the hardware
+ * under the port lock, since cached formats also survive a stream close. */
+int codec_dev_i2s_get_active_fmt(const audio_codec_data_if_t *h, esp_codec_dev_sample_info_t *fs)
+{
+    if (h->set_fmt != _i2s_data_set_fmt) {
+        return ESP_CODEC_DEV_NOT_FOUND;
+    }
+    i2s_data_t *data = (i2s_data_t *)h;
+    int ret = _i2s_data_lock(data);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
+    i2s_chan_handle_t master = NULL;
+    const esp_codec_dev_sample_info_t *app = NULL;
+    ret = ESP_CODEC_DEV_NOT_FOUND;
+    for (i2s_data_t *cur = data->port_group->instances; cur; cur = cur->next) {
+        for (int i = 0; i < 2; i++) {
+            bool playback = i == 0;
+            const i2s_stream_state_t *stream = _get_stream_state(cur, playback);
+            if (!stream->handle) {
+                continue;
+            }
+            i2s_chan_info_t info = {0};
+            if (i2s_channel_get_info(stream->handle, &info) != ESP_OK) {
+                ret = ESP_CODEC_DEV_DRV_ERR;
+                goto done;
+            }
+            if (!info.is_enabled) {
+                if (_should_keep_running(cur, playback)) {
+                    ret = ESP_CODEC_DEV_WRONG_STATE;
+                    goto done;
+                }
+                continue;
+            }
+            ret = ESP_CODEC_DEV_WRONG_STATE;  /* A running slave alone cannot supply MCLK. */
+            if (info.role == I2S_ROLE_MASTER && (!master || playback)) {
+                master = stream->handle;
+            }
+            if (stream->req_enable && _stream_has_app_fs(stream) && (!app || !playback)) {
+                app = &stream->app_fs;
+            }
+        }
+    }
+    if (master) {
+        ret = i2s_data_hw_get_fs(master, fs);
+        if (ret == ESP_CODEC_DEV_OK && app) {
+            /* Logical channels can occupy a wider frame, e.g. mono on two TDM slots. */
+            fs->channel = app->channel;
+            fs->bits_per_sample = app->bits_per_sample;
+        }
+    }
+done:
+    _i2s_data_unlock(data);
     return ret;
 }
 

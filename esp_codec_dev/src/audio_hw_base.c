@@ -99,3 +99,13 @@ int audio_hw_set_adc_label(const audio_hw_base_t *h, const char *label)
     ESP_RETURN_ON_FALSE(h->set_adc_label, ESP_CODEC_DEV_NOT_SUPPORT, TAG, "Set ADC label failed: not supported");
     return h->set_adc_label(h, label);
 }
+
+int audio_hw_get_mclk_multiple(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs, int *mclk_multiple)
+{
+    ESP_RETURN_ON_FALSE(h && fs && mclk_multiple, ESP_CODEC_DEV_INVALID_ARG, TAG,
+                        "Get MCLK multiple failed: invalid argument");
+    if (h->get_mclk_multiple == NULL) {
+        return ESP_CODEC_DEV_NOT_SUPPORT;
+    }
+    return h->get_mclk_multiple(h, fs, mclk_multiple);
+}

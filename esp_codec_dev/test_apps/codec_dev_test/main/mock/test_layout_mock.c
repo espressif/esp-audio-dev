@@ -12,6 +12,7 @@
 #include "unity.h"
 
 #include "esp_codec_dev.h"
+#include "esp_audio_hw_proc_if.h"
 #include "audio_codec_data_if.h"
 #include "audio_codec_if.h"
 #include "audio_hw_base.h"
@@ -34,6 +35,9 @@ typedef struct {
     int                                    set_fs_call_count;
     int                                    set_fs_ret;
     int                                    set_fs_fail_on_call;
+    int                                    get_mclk_multiple_ret;
+    int                                    mclk_multiple;
+    uint32_t                               vad_ref_hz;
     esp_codec_dev_sys_clk_info_t           last_clk_info;
     esp_codec_dev_sys_clk_info_t           clk_info_history[TEST_LAYOUT_SYSCLK_HIST];
     int                                    set_sysclk_seq[TEST_LAYOUT_SYSCLK_HIST];
@@ -86,6 +90,7 @@ typedef struct {
     int                          enable_false_seq;
     int                          op_seq;
     int                          enable_true_ret;
+    int                          enable_false_ret;
     int                          read_count;
     int                          last_read_size;
     int                          write_count;
@@ -182,6 +187,15 @@ static int test_layout_codec_set_fs(const audio_hw_base_t *h, esp_codec_dev_samp
         return codec->set_fs_ret;
     }
     return ESP_CODEC_DEV_OK;
+}
+
+static int test_layout_codec_get_mclk_multiple(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs,
+                                               int *mclk_multiple)
+{
+    const test_layout_codec_if_t *codec = (const test_layout_codec_if_t *)h;
+    (void)fs;
+    *mclk_multiple = codec->mclk_multiple;
+    return codec->get_mclk_multiple_ret;
 }
 
 static int test_layout_codec_adc_enable(const audio_codec_if_t *h, bool enable)
@@ -305,6 +319,7 @@ static int test_layout_data_enable(const audio_codec_data_if_t *h, esp_codec_dev
         }
     } else {
         data_if->enable_false_seq = seq;
+        return data_if->enable_false_ret;
     }
     return ESP_CODEC_DEV_OK;
 }
@@ -1796,6 +1811,117 @@ TEST_CASE("layout query uses computed data order without order table", "[mock][l
 TEST_CASE("layout set uses computed data mask without order table", "[mock][layout]")
 {
     test_layout_set_uses_computed_data_mask();
+}
+
+TEST_CASE("layout channel change keeps the previous MCLK multiple unless the codec returns a valid one", "[mock][layout]")
+{
+    static const struct {
+        int  ret;
+        int  multiple;
+        int  expected;
+    } cases[] = {
+        {ESP_CODEC_DEV_OK, 384, 384},
+        {ESP_CODEC_DEV_NOT_SUPPORT, 384, 256},
+        {ESP_CODEC_DEV_DRV_ERR, 384, 256},
+        {ESP_CODEC_DEV_OK, 0, 256},
+        {ESP_CODEC_DEV_OK, -1, 256},
+        {ESP_CODEC_DEV_OK, UINT16_MAX + 1, 256},
+    };
+    esp_codec_dev_sample_info_t fs = {.sample_rate = 16000, .channel = 4, .bits_per_sample = 16, .channel_mask = 15, .mclk_multiple = 256};
+    esp_codec_dev_channel_map_t map = {.value = ESP_CODEC_DEV_CHANNEL_MAP_2CH(1, 2)};
+    test_layout_codec_if_t codec;
+    test_layout_data_if_t data;
+    test_layout_init_codec(&codec, NULL, 0, "CH1,CH2,CH3,CH4");
+    test_layout_enable_codec_order_rows(&codec);
+    test_layout_init_data(&data, &fs);
+    codec.base.hw_base.get_mclk_multiple = test_layout_codec_get_mclk_multiple;
+    esp_codec_dev_cfg_t dev_cfg = {.dev_type = ESP_CODEC_DEV_TYPE_IN, .codec_if = &codec.base, .data_if = &data.base};
+    esp_codec_dev_handle_t dev = esp_codec_dev_new(&dev_cfg);
+    TEST_ASSERT_NOT_NULL(dev);
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        codec.get_mclk_multiple_ret = cases[i].ret;
+        codec.mclk_multiple = cases[i].multiple;
+        TEST_ESP_OK(esp_codec_dev_open(dev, &fs));
+        TEST_ESP_OK(esp_codec_dev_set_data_layout(dev, &map));
+        TEST_ASSERT_EQUAL_UINT8(2, data.fs.channel);
+        TEST_ASSERT_EQUAL_INT(cases[i].expected, data.fs.mclk_multiple);
+        TEST_ASSERT_EQUAL_INT(cases[i].expected, codec.last_fs.mclk_multiple);
+        TEST_ESP_OK(esp_codec_dev_close(dev));
+    }
+    esp_codec_dev_delete(dev);
+}
+
+static int test_layout_vad_init(const audio_hw_base_t *h, const esp_audio_hw_vad_cfg_t *cfg)
+{
+    test_layout_codec_if_t *codec = (test_layout_codec_if_t *)h;
+    codec->vad_ref_hz = cfg->ref_clk_hz;
+    return ESP_CODEC_DEV_OK;
+}
+
+TEST_CASE("VAD only starts the input clock on an idle bus", "[mock][layout][vad]")
+{
+    const esp_audio_hw_vad_t vad = {.init = test_layout_vad_init};
+    const esp_audio_hw_proc_ops_t proc = {.vad = &vad};
+    test_layout_codec_if_t codec;
+    test_layout_data_if_t data;
+    esp_codec_dev_sample_info_t fs = {.sample_rate = 16000, .channel = 2, .bits_per_sample = 16, .channel_mask = 3, .mclk_multiple = 256};
+    test_layout_init_codec(&codec, NULL, 0, "FL,FR");
+    test_layout_enable_codec_order_rows(&codec);
+    test_layout_init_data(&data, &fs);
+    codec.base.hw_proc = &proc;
+    esp_codec_dev_cfg_t dev_cfg = {.dev_type = ESP_CODEC_DEV_TYPE_IN, .codec_if = &codec.base, .data_if = &data.base};
+    esp_codec_dev_handle_t dev = esp_codec_dev_new(&dev_cfg);
+    TEST_ASSERT_NOT_NULL(dev);
+    esp_audio_hw_vad_cfg_t cfg = ESP_AUDIO_HW_VAD_CFG_DEFAULT();
+    cfg.sample_rate = 0;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_vad_init(dev, &cfg));
+    cfg.sample_rate = fs.sample_rate;
+    cfg.channel_num = ESP_CODEC_DEV_MAX_BUS_SLOT + 1;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_vad_init(dev, &cfg));
+    cfg.channel_num = fs.channel;
+    cfg.ref_clk_hz = fs.sample_rate * (UINT16_MAX + 1U);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_vad_init(dev, &cfg));
+    cfg.ref_clk_hz = fs.sample_rate * 256;
+    cfg.bits_per_sample = 24;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_vad_init(dev, &cfg));
+    TEST_ASSERT_EQUAL(0, data.set_fmt_call_count);
+
+    cfg.bits_per_sample = fs.bits_per_sample;
+    cfg.ref_clk_hz = 0;
+    data.set_fmt_ret = ESP_CODEC_DEV_DRV_ERR;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_DRV_ERR, esp_audio_hw_vad_init(dev, &cfg));
+    TEST_ASSERT_EQUAL(0, data.enable_call_count);
+    data.set_fmt_ret = ESP_CODEC_DEV_OK;
+    data.enable_true_ret = ESP_CODEC_DEV_TIMEOUT;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_TIMEOUT, esp_audio_hw_vad_init(dev, &cfg));
+    TEST_ASSERT_EQUAL_UINT32(0, codec.vad_ref_hz);
+    data.enable_true_ret = ESP_CODEC_DEV_OK;
+    data.enable_false_ret = ESP_CODEC_DEV_TIMEOUT;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_TIMEOUT, esp_audio_hw_vad_init(dev, &cfg));
+    TEST_ASSERT_EQUAL_UINT32(16000 * 256, codec.vad_ref_hz);
+    TEST_ASSERT_EQUAL(3, data.enable_call_count);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_WRONG_STATE, esp_codec_dev_open(dev, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_WRONG_STATE, esp_audio_hw_vad_init(dev, &cfg));
+    data.enable_false_ret = ESP_CODEC_DEV_OK;
+    TEST_ESP_OK(esp_codec_dev_close(dev));
+    TEST_ASSERT_EQUAL(4, data.enable_call_count);
+    TEST_ASSERT_FALSE(data.last_enable_state);
+    TEST_ASSERT_EQUAL(0, data.set_map_query_call_count);
+
+    /* A peer can widen the bus after open. Reuse its clock and keep the live query. */
+    TEST_ESP_OK(esp_codec_dev_open(dev, &fs));
+    data.in_bus = test_layout_make_bus(ESP_CODEC_DEV_I2S_MODE_TDM_PHILIPS, 16000, 384, 4, 16, 16, 3);
+    int set_fmt_count = data.set_fmt_call_count;
+    int enable_count = data.enable_call_count;
+    cfg.ref_clk_hz = fs.sample_rate * 256;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_WRONG_STATE, esp_audio_hw_vad_init(dev, &cfg));
+    cfg.ref_clk_hz = 0;
+    TEST_ESP_OK(esp_audio_hw_vad_init(dev, &cfg));
+    TEST_ASSERT_EQUAL_UINT32(16000 * 384, codec.vad_ref_hz);
+    TEST_ASSERT_EQUAL_INT(set_fmt_count, data.set_fmt_call_count);
+    TEST_ASSERT_EQUAL_INT(enable_count, data.enable_call_count);
+    TEST_ASSERT_NOT_NULL(data.in_map_query.resolve_cb);
+    esp_codec_dev_delete(dev);
 }
 
 TEST_CASE("layout open registers map query and uses actual bus layout", "[mock][layout]")

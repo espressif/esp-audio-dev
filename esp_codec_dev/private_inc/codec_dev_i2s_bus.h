@@ -63,8 +63,9 @@ typedef struct {
 /**
  * @brief  One direction's committed-to-target reconfiguration plan
  *
- * @note  codec_dev_i2s_apply_plan() stops a stream only when it is currently enabled and old_bus
- *         differs from new_bus.
+ * @note  codec_dev_i2s_apply_plan() stops an enabled stream when its own bus changes, or when
+ *         the opposite stream in the plan changes (so a shared clock/frame pause does not leave
+ *         an enabled peer or active stream misaligned).
  */
 typedef struct {
     esp_codec_dev_bus_info_t  old_bus;      /*!< Bus configuration to restore on rollback */
@@ -169,9 +170,9 @@ int codec_dev_i2s_negotiate_duplex_bus(const codec_dev_i2s_request_t *tx_request
 /**
  * @brief  Apply a duplex reconfiguration plan
  *
- *         Stops an enabled stream before reconfiguring it, applies changed buses peer-then-active, and restores
- *         their original enable states. On failure, changed buses are restored in reverse order before enable states
- *         are restored.
+ *         Stops enabled streams affected by bus or shared-clock changes before reconfiguring,
+ *         applies changed buses peer-then-active, and restores their original enable states. On
+ *         failure, changed buses are restored in reverse order before enable states are restored.
  *
  * @param[in]  plan  Peer and active stream plans
  * @param[in]  ops   Hardware operations used to apply the plan

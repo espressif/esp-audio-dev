@@ -229,37 +229,32 @@ int i2s_data_port_restore_peer_ref(i2s_data_t *i2s_data, bool is_playback,
 int i2s_data_port_release_peer_ref(i2s_data_t *i2s_data, bool is_playback, bool disable_if_unused)
 {
     i2s_stream_state_t *active_stream = _get_stream_state(i2s_data, is_playback);
-    bool was_peer_auto_enabled = active_stream->peer_auto_enabled;
-    bool should_disable = disable_if_unused || was_peer_auto_enabled;
+    i2s_data_t *target = active_stream->peer_ref_target;
+    bool has_ref = target != NULL;
+    if (!has_ref) {
+        bool self_paired = false;
+        target = i2s_data_port_get_peer_ref_target(i2s_data, is_playback, &self_paired);
+        if (target == NULL || (!self_paired && !active_stream->peer_auto_enabled)) {
+            active_stream->peer_auto_enabled = false;
+            return ESP_CODEC_DEV_OK;
+        }
+    }
+
+    /* Exclude our own reference, but keep the link until shutdown succeeds so a
+     * retry still addresses the same master. A closing interface cannot retry. */
+    i2s_stream_state_t *peer = _get_stream_state(target, !is_playback);
+    bool should_disable = disable_if_unused || active_stream->peer_auto_enabled || (has_ref && peer->disable_pending);
+    int ret = ESP_CODEC_DEV_OK;
+    if (should_disable && peer->handle && !peer->req_enable && peer->ext_ref_count <= (has_ref ? 1 : 0)) {
+        ret = i2s_data_hw_enable(target, !is_playback, false);
+        if (ret != ESP_CODEC_DEV_OK && !i2s_data->closing) {
+            return ret;
+        }
+        peer->disable_pending = false;
+    }
+    _drop_peer_ref_link(active_stream, is_playback);
     active_stream->peer_auto_enabled = false;
-    i2s_data_t *ref_target = active_stream->peer_ref_target;
-    if (ref_target != NULL) {
-        i2s_stream_state_t *target_stream = _get_stream_state(ref_target, !is_playback);
-        // Follow the recorded target rather than asking the group again: the ref belongs to that
-        // instance even if the group would now pick another peer, or none at all.
-        _drop_peer_ref_link(active_stream, is_playback);
-        if (should_disable || target_stream->disable_pending) {
-            i2s_chan_handle_t peer_channel = _get_channel_handle(ref_target, !is_playback);
-            if (peer_channel && !_should_keep_running(ref_target, !is_playback)) {
-                target_stream->disable_pending = false;
-                return i2s_data_hw_enable(ref_target, !is_playback, false);
-            }
-        }
-        return ESP_CODEC_DEV_OK;
-    }
-    bool self_paired = false;
-    i2s_data_t *peer_data = i2s_data_port_get_peer_ref_target(i2s_data, is_playback, &self_paired);
-    if (peer_data == NULL || (!self_paired && !was_peer_auto_enabled)) {
-        return ESP_CODEC_DEV_OK;
-    }
-    if (should_disable) {
-        i2s_chan_handle_t peer_channel = _get_channel_handle(peer_data, !is_playback);
-        if (peer_channel && !_should_keep_running(peer_data, !is_playback)) {
-            _get_stream_state(peer_data, !is_playback)->disable_pending = false;
-            return i2s_data_hw_enable(peer_data, !is_playback, false);
-        }
-    }
-    return ESP_CODEC_DEV_OK;
+    return ret;
 }
 
 int i2s_data_port_list_lock(void)

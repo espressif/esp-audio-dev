@@ -21,8 +21,12 @@
 extern "C" {
 #endif  /* __cplusplus */
 
-#define CODEC_DEV_ORDER_TABLE_UNLOADED  (-1)
-#define CODEC_DEV_VOL_TRANSITION_MS     (50)
+#define CODEC_DEV_VOL_TRANSITION_MS         (50)
+#define CODEC_DEV_ORDER_TABLE_UNLOADED      (-1)
+#define ESP_CODEC_DEV_ADC_CHANNEL_MAX       (4)
+#define ESP_CODEC_DEV_ALL_ADC_CHANNEL_MASK  ((1U << ESP_CODEC_DEV_ADC_CHANNEL_MAX) - 1U)
+#define ESP_CODEC_DEV_DAC_CHANNEL_MAX       (2)
+#define ESP_CODEC_DEV_ALL_DAC_CHANNEL_MASK  ((1U << ESP_CODEC_DEV_DAC_CHANNEL_MAX) - 1U)
 
 /**
  * @brief  Internal codec device instance
@@ -32,23 +36,24 @@ extern "C" {
  *         memory layout. One order pair therefore covers every handle type; open() asserts the premise.
  */
 typedef struct codec_dev_s {
-    const audio_codec_if_t      *codec_if;             /*!< Codec interface */
-    const audio_codec_data_if_t *data_if;              /*!< Data interface */
-    const audio_codec_vol_if_t  *sw_vol;               /*!< Software volume interface */
-    esp_codec_dev_type_t         dev_caps;             /*!< Opened device directions */
-    bool                         input_opened;         /*!< True when input is open */
-    bool                         output_opened;        /*!< True when output is open */
-    int                          volume;               /*!< Cached output volume */
-    float                        mic_gain;             /*!< Cached input gain */
-    bool                         muted;                /*!< Cached output mute */
-    bool                         mic_muted;            /*!< Cached input mute */
-    bool                         sw_vol_alloced;       /*!< True when sw_vol was allocated by this handle */
-    esp_codec_dev_vol_curve_t    vol_curve;            /*!< Volume curve */
-    bool                         disable_when_closed;  /*!< Disable hardware when close() is called */
-    esp_codec_dev_channel_map_t  set_map;              /*!< Requested memory map */
-    esp_codec_dev_channel_map_t  cur_map;              /*!< Current hardware/DMA memory map */
-    esp_codec_dev_sample_info_t  fs;                   /*!< Application sample format */
-    codec_dev_mirror_handle_t    mirror;               /*!< Optional input mirror */
+    const audio_codec_if_t      *codec_if;                                    /*!< Codec interface */
+    const audio_codec_data_if_t *data_if;                                     /*!< Data interface */
+    const audio_codec_vol_if_t  *sw_vol;                                      /*!< Software volume interface */
+    esp_codec_dev_type_t         dev_caps;                                    /*!< Opened device directions */
+    esp_codec_dev_type_t         pending_disable;                             /*!< Data directions to retry on close */
+    bool                         input_opened;                                /*!< True when input is open */
+    bool                         output_opened;                               /*!< True when output is open */
+    int                          volume;                                      /*!< Cached output volume */
+    float                        mic_ch_gain[ESP_CODEC_DEV_ADC_CHANNEL_MAX];  /*!< Cached per-channel input gain */
+    bool                         muted;                                       /*!< Cached output mute */
+    bool                         mic_muted;                                   /*!< Cached input mute */
+    bool                         sw_vol_alloced;                              /*!< True when sw_vol was allocated by this handle */
+    esp_codec_dev_vol_curve_t    vol_curve;                                   /*!< Volume curve */
+    bool                         disable_when_closed;                         /*!< Disable hardware when close() is called */
+    esp_codec_dev_channel_map_t  set_map;                                     /*!< Requested memory map */
+    esp_codec_dev_channel_map_t  cur_map;                                     /*!< Current hardware/DMA memory map */
+    esp_codec_dev_sample_info_t  fs;                                          /*!< Application sample format */
+    codec_dev_mirror_handle_t    mirror;                                      /*!< Optional input mirror */
 
     /* A registered map query always has a resolve callback, so it carries its own validity.
        Its ctx is the device itself; the registered direction is encoded by the callback. */
@@ -101,6 +106,24 @@ static inline const char *codec_dev_i2s_mode_name(esp_codec_dev_i2s_mode_t mode)
  *       - Other                      Propagated from get_bus_info or set_sysclk
  */
 int codec_dev_apply_sysclk(codec_dev_t *dev);
+
+/**
+ * @brief  Validate and fill default fields of a sample format for a codec device
+ *
+ * @param[in]      dev  Codec device instance (optional, used to query codec default MCLK multiple)
+ * @param[in,out]  fs   Sample format to validate and fill
+ *
+ * @return
+ *       - true   Sample format is valid
+ *       - false  Sample format is invalid
+ */
+bool codec_dev_verify_fs_para(codec_dev_t *dev, esp_codec_dev_sample_info_t *fs);
+
+/** Query the running I2S format. NOT_FOUND means idle or a different data backend. */
+int codec_dev_i2s_get_active_fmt(const audio_codec_data_if_t *data, esp_codec_dev_sample_info_t *fs);
+
+/** Save only a failed data shutdown for a subsequent close(). */
+int codec_dev_disable_data(codec_dev_t *dev, esp_codec_dev_type_t dir);
 
 /**
  * @brief  Re-apply cached volume, gain, and mute after a format change

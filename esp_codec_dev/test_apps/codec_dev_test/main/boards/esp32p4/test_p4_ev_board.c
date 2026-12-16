@@ -16,6 +16,7 @@
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "driver/i2c_master.h"
+#include "driver/i2s_common.h"
 #include "unity.h"
 
 #include "esp_codec_dev.h"
@@ -43,6 +44,11 @@ static const char *TAG = "CODEC_DEV_P4_EV_BOARD";
 #define TEST_ES8311_RECORD_WARMUP_MS       (500)
 /* 8 kHz no_mclk often has no coeff for a 64-bit frame and falls back to 128 (AABB). */
 #define TEST_ES8311_PCM_ANALYZE_MIN_HZ     (16000)
+#define TEST_ES8311_IN_OUT_SAMPLE_RATE     (16000)
+#define TEST_ES8311_IN_OUT_CHANNEL         (1)
+#define TEST_ES8311_IN_OUT_BITS            (16)
+#define TEST_ES8311_IN_OUT_SECONDS         (5)
+#define TEST_ES8311_IN_OUT_CHUNK_BYTES     (512)
 
 typedef struct {
     const audio_codec_data_if_t *data_if;
@@ -647,6 +653,147 @@ static void multiple_es8311_run(bool reuse_data_if, bool separate_channels, i2s_
     }
 }
 
+static void assert_i2s_duplex_enabled(bool expect_enabled)
+{
+    i2s_chan_info_t tx = {0};
+    i2s_chan_info_t rx = {0};
+    TEST_ASSERT_NOT_NULL(ut_i2s_get_tx_handle(0));
+    TEST_ASSERT_NOT_NULL(ut_i2s_get_rx_handle(0));
+    TEST_ESP_OK(i2s_channel_get_info(ut_i2s_get_tx_handle(0), &tx));
+    TEST_ESP_OK(i2s_channel_get_info(ut_i2s_get_rx_handle(0), &rx));
+    if (expect_enabled) {
+        TEST_ASSERT_TRUE_MESSAGE(tx.is_enabled, "TX should be enabled for IN_OUT open");
+        TEST_ASSERT_TRUE_MESSAGE(rx.is_enabled, "RX should be enabled for IN_OUT open");
+    } else {
+        TEST_ASSERT_FALSE_MESSAGE(tx.is_enabled, "TX should be disabled after IN_OUT close");
+        TEST_ASSERT_FALSE_MESSAGE(rx.is_enabled, "RX should be disabled after IN_OUT close");
+    }
+}
+
+static void es8311_in_out_self_duplex_run(void)
+{
+    int ret = multiple_es8311_init_i2s(false, I2S_ROLE_MASTER, I2S_ROLE_MASTER, false);
+    TEST_ESP_OK(ret);
+
+    audio_codec_i2s_cfg_t i2s_cfg = {
+        .rx_handle = ut_i2s_get_rx_handle(0),
+        .tx_handle = ut_i2s_get_tx_handle(0),
+    };
+    const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
+    TEST_ASSERT_NOT_NULL(data_if);
+
+    audio_codec_i2c_cfg_t i2c_cfg = {.addr = ES8311_CODEC_DEFAULT_ADDR};
+    i2c_cfg.bus_handle = ut_i2c_get_bus_handle();
+    const audio_codec_ctrl_if_t *ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
+    TEST_ASSERT_NOT_NULL(ctrl_if);
+
+    const audio_codec_gpio_if_t *gpio_if = audio_codec_new_gpio();
+    TEST_ASSERT_NOT_NULL(gpio_if);
+
+    es8311_codec_cfg_t es8311_cfg = {
+        .ctrl_if = ctrl_if,
+        .gpio_if = gpio_if,
+        .sys_cfg = {
+            .is_master = false,
+            .no_mclk = true,
+        },
+        .adc_cfg = {
+            .label = "FL,RE",
+        },
+        .dac_cfg = {
+            .ref_enable = true,
+        },
+        .pa_cfg = {
+#if CONFIG_IDF_TARGET_ESP32P4
+            .pa_pin = 53,
+#else
+            .pa_pin = 46,
+#endif  /* CONFIG_IDF_TARGET_ESP32P4 */
+            .pa_active_low = false,
+        },
+    };
+    const audio_codec_if_t *codec_if = es8311_codec_new(&es8311_cfg);
+    TEST_ASSERT_NOT_NULL(codec_if);
+
+    esp_codec_dev_cfg_t dev_cfg = {
+        .codec_if = codec_if,
+        .data_if = data_if,
+        .dev_type = ESP_CODEC_DEV_TYPE_IN_OUT,
+    };
+    esp_codec_dev_handle_t dev = esp_codec_dev_new(&dev_cfg);
+    TEST_ASSERT_NOT_NULL(dev);
+
+    esp_codec_dev_capability_t caps[2] = {0};
+    int caps_count = 2;
+    TEST_ESP_OK(esp_codec_dev_get_caps(dev, caps, &caps_count));
+    TEST_ASSERT_EQUAL(2, caps_count);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_TYPE_IN, caps[0].dev_type);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_TYPE_OUT, caps[1].dev_type);
+
+    ret = esp_codec_dev_set_out_vol(dev, TEST_CODEC_BOARD_OUT_VOL);
+    TEST_ESP_OK(ret);
+    ret = esp_codec_dev_set_in_gain(dev, TEST_CODEC_BOARD_IN_GAIN);
+    TEST_ESP_OK(ret);
+
+    esp_codec_dev_sample_info_t fs = {
+        .sample_rate = TEST_ES8311_IN_OUT_SAMPLE_RATE,
+        .channel = TEST_ES8311_IN_OUT_CHANNEL,
+        .bits_per_sample = TEST_ES8311_IN_OUT_BITS,
+        .mclk_multiple = 256,
+    };
+    ret = esp_codec_dev_open(dev, &fs);
+    TEST_ESP_OK(ret);
+    assert_i2s_duplex_enabled(true);
+
+    const int limit_size =
+        TEST_ES8311_IN_OUT_SECONDS * fs.sample_rate * fs.channel * (fs.bits_per_sample >> 3);
+    uint8_t *data = (uint8_t *)malloc(TEST_ES8311_IN_OUT_CHUNK_BYTES);
+    TEST_ASSERT_NOT_NULL(data);
+    int got = 0;
+    while (got < limit_size) {
+        int once = TEST_ES8311_IN_OUT_CHUNK_BYTES;
+        if (once > limit_size - got) {
+            once = limit_size - got;
+        }
+        ret = esp_codec_dev_read(dev, data, once);
+        TEST_ESP_OK(ret);
+        ret = esp_codec_dev_write(dev, data, once);
+        TEST_ESP_OK(ret);
+        got += once;
+    }
+    free(data);
+
+    ret = esp_codec_dev_close(dev);
+    TEST_ESP_OK(ret);
+    assert_i2s_duplex_enabled(false);
+
+    /* Re-open once to confirm both channels can start again after a full disable. */
+    ret = esp_codec_dev_open(dev, &fs);
+    TEST_ESP_OK(ret);
+    assert_i2s_duplex_enabled(true);
+    ret = esp_codec_dev_close(dev);
+    TEST_ESP_OK(ret);
+    assert_i2s_duplex_enabled(false);
+
+    /* Promote an auto-started clock peer to explicit duplex ownership. */
+    i2s_chan_info_t tx = {0};
+    TEST_ESP_OK(i2s_channel_get_info(ut_i2s_get_tx_handle(0), &tx));
+    esp_codec_dev_type_t slave = tx.role == I2S_ROLE_MASTER ? ESP_CODEC_DEV_TYPE_IN : ESP_CODEC_DEV_TYPE_OUT;
+    TEST_ESP_OK(data_if->enable(data_if, slave, true));
+    assert_i2s_duplex_enabled(true);
+    TEST_ESP_OK(data_if->enable(data_if, ESP_CODEC_DEV_TYPE_IN_OUT, true));
+    TEST_ESP_OK(data_if->enable(data_if, ESP_CODEC_DEV_TYPE_IN_OUT, false));
+    assert_i2s_duplex_enabled(false);
+
+    esp_codec_dev_delete(dev);
+    audio_codec_delete_codec_if(codec_if);
+    audio_codec_delete_gpio_if(gpio_if);
+    audio_codec_delete_ctrl_if(ctrl_if);
+    audio_codec_delete_data_if(data_if);
+    ut_i2c_deinit(0);
+    ut_i2s_deinit(0);
+}
+
 static void multiple_es8311_reopen_record_play_run(void)
 {
     int ret = multiple_es8311_init_i2s(false, I2S_ROLE_MASTER, I2S_ROLE_MASTER, false);
@@ -751,6 +898,11 @@ TEST_CASE("Multiple es8311 codec reuse data_if test use P4_EV_BOARD 8000Hz", "[p
 TEST_CASE("ES8311 reopen ADC/DAC record-play use P4_EV_BOARD 8000Hz 1ch", "[p4_ev][duplex]")
 {
     multiple_es8311_reopen_record_play_run();
+}
+
+TEST_CASE("ES8311 IN_OUT self-duplex close disables I2S TX/RX use P4_EV_BOARD 16000Hz", "[p4_ev][duplex][in_out]")
+{
+    es8311_in_out_self_duplex_run();
 }
 
 TEST_CASE("Multiple es8311 codec reuse data_if test use P4_EV_BOARD 16000Hz", "[p4_ev][multi_codec]")

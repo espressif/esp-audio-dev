@@ -33,6 +33,7 @@ extern "C" {
     .skip_band_energy = false,             \
     .gain_db          = 0.0f,              \
     .data_out_enable  = true,              \
+    .ref_clk_hz       = 0,                 \
 }
 
 /**
@@ -48,7 +49,7 @@ extern "C" {
 typedef struct {
     uint32_t  sample_rate;       /*!< Main ADC/system sample rate in Hz */
     uint8_t   bits_per_sample;   /*!< Main ADC sample width in bits */
-    uint8_t   channel_num;       /*!< Hardware channel encoding: capture channel count minus one */
+    uint8_t   channel_num;       /*!< Main ADC capture channel count */
     uint16_t  init_frame_num;    /*!< Length of the initialization phase, in analysis frames of
                                       codec-specific duration. The codec learns the ambient noise
                                       during this phase, so keep the device in the target noise
@@ -75,6 +76,14 @@ typedef struct {
                                       runs in */
     float     gain_db;           /*!< VAD filter volume gain in dB */
     bool      data_out_enable;   /*!< Enable VAD filtered-audio output FIFO */
+    uint32_t  ref_clk_hz;        /*!< PLL reference clock in Hz when the codec uses the
+                                      external clock pin (no_mclk = false). Set to the
+                                      frequency on that pin (typically sample_rate times
+                                      the host I2S MCLK multiple), or leave as 0 to infer
+                                      it from the data interface format or the codec's
+                                      default MCLK multiple. An explicit frequency must be an
+                                      integer multiple of sample_rate in the range 1..65535.
+                                      The codec can ignore the pin when using its crystal */
 } esp_audio_hw_vad_cfg_t;
 
 /**
@@ -89,7 +98,8 @@ typedef struct {
  *
  * @note  This describes the VAD filter output only. It is a different data format from the main
  *        ADC capture format, so it must not be derived from the `sample_rate`, `bits_per_sample`
- *        and `channel_num` fields of `esp_audio_hw_vad_cfg_t`, which describe the ADC input.
+ *        `channel_num`, and `ref_clk_hz` fields of `esp_audio_hw_vad_cfg_t`, which describe
+ *        the ADC input and PLL reference clock.
  */
 typedef struct {
     uint32_t  sample_rate;      /*!< Output sample rate in Hz */
@@ -121,6 +131,14 @@ typedef void (*esp_audio_hw_vad_event_cb_t)(bool has_speech, void *arg);
 /**
  * @brief  Configure VAD hardware audio processing
  *
+ *         Call before enabling VAD. For low-power listening, close all audio streams,
+ *         then call init, enter_sleep and enable in that order. No stream open is required.
+ *         On an idle bus, init may set the input format and temporarily enable input for MCLK.
+ *         It reuses compatible running clocks without reconfiguring or stopping the stream.
+ *         If the temporary clock fails to stop, retry esp_codec_dev_close() before reuse.
+ *
+ * @note  Serialize this call with open, close and format changes across the shared port.
+ *        With a custom data interface, ensure the bus is idle if this handle has no open stream.
  * @note  This API is not ISR-safe and may block on the hw_proc lock.
  *
  * @param[in]  dev  Codec device handle
@@ -128,25 +146,48 @@ typedef void (*esp_audio_hw_vad_event_cb_t)(bool has_speech, void *arg);
  *
  * @return
  *       - ESP_CODEC_DEV_OK           On success
- *       - ESP_CODEC_DEV_INVALID_ARG  dev or cfg is NULL
+ *       - ESP_CODEC_DEV_INVALID_ARG  Invalid handle, input format or reference clock
  *       - ESP_CODEC_DEV_NOT_SUPPORT  The codec does not support VAD
- *       - ESP_CODEC_DEV_WRONG_STATE  The codec is not open
+ *       - ESP_CODEC_DEV_WRONG_STATE  Codec or data interface closed, or active format incompatible
  *       - ESP_CODEC_DEV_NO_MEM       hw_proc lock creation failed
  *       - ESP_CODEC_DEV_TIMEOUT      hw_proc lock acquisition timed out
+ *       - Other                      Data interface setup, codec initialization or cleanup failed
  */
 int esp_audio_hw_vad_init(esp_codec_dev_handle_t dev, const esp_audio_hw_vad_cfg_t *cfg);
 
 /**
  * @brief  Start or stop VAD detection
  *
+ *         Normal mode calls this after init. Low-power mode calls enter_sleep() first;
+ *         this call is what sets VAD_EN and the optional VAD_OUT_EN.
+ *
  * @param[in]  dev            Codec device handle
  * @param[in]  enable         True to start, false to stop
- * @param[in]  output_enable  True to enable filtered-audio output
+ * @param[in]  output_enable  True to enable filtered-audio output. Ignored when enable is false
  *
  * @return
  *       - See  esp_audio_hw_vad_init()
  */
 int esp_audio_hw_vad_enable(esp_codec_dev_handle_t dev, bool enable, bool output_enable);
+
+/**
+ * @brief  Prepare low-power VAD listening without starting detection
+ *
+ *         Call this after esp_audio_hw_vad_init() and before esp_audio_hw_vad_enable();
+ *         enable() is still what starts detection.
+ *
+ * @param[in]  dev  Codec device handle
+ *
+ * @return
+ *       - ESP_CODEC_DEV_OK           On success
+ *       - ESP_CODEC_DEV_INVALID_ARG  dev is NULL
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  The codec does not support VAD sleep
+ *       - ESP_CODEC_DEV_WRONG_STATE  VAD is not initialized, already enabled, already
+ *                                    prepared for FOSC, or an audio stream is active
+ *       - ESP_CODEC_DEV_NO_MEM       hw_proc lock creation failed
+ *       - ESP_CODEC_DEV_TIMEOUT      hw_proc lock acquisition timed out
+ */
+int esp_audio_hw_vad_enter_sleep(esp_codec_dev_handle_t dev);
 
 /**
  * @brief  Reset VAD state
