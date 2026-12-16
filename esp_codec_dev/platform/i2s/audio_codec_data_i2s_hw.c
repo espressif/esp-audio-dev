@@ -146,6 +146,63 @@ int i2s_data_hw_enable(i2s_data_t *i2s_data, bool is_playback, bool enable)
     return ret == ESP_OK ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
 
+/* IDF's i2s_channel_reconfig_*_clock() unconditionally binds the shared MCLK
+ * mux to whichever direction called it. When a full-duplex slave updates its
+ * oversampling clock while its paired master is disabled, re-apply the master
+ * clock so MCLK stays owned by the master. */
+static void _rebind_mclk_to_master(const i2s_chan_info_t *slave_info)
+{
+    if (slave_info->role != I2S_ROLE_SLAVE || slave_info->pair_chan == NULL) {
+        return;
+    }
+    i2s_chan_info_t master_info = {0};
+    if (i2s_channel_get_info(slave_info->pair_chan, &master_info) != ESP_OK ||
+        master_info.role != I2S_ROLE_MASTER || master_info.is_enabled || master_info.mode_cfg == NULL) {
+        return;
+    }
+    if (master_info.mode == I2S_COMM_MODE_STD) {
+        const i2s_std_config_t *cfg = (const i2s_std_config_t *)master_info.mode_cfg;
+        (void)i2s_channel_reconfig_std_clock(slave_info->pair_chan, &cfg->clk_cfg);
+    }
+#if SOC_I2S_SUPPORTS_TDM
+    else if (master_info.mode == I2S_COMM_MODE_TDM) {
+        const i2s_tdm_config_t *cfg = (const i2s_tdm_config_t *)master_info.mode_cfg;
+        (void)i2s_channel_reconfig_tdm_clock(slave_info->pair_chan, &cfg->clk_cfg);
+    }
+#endif  /* SOC_I2S_SUPPORTS_TDM */
+}
+
+static bool _is_clk_changed(const i2s_chan_info_t *chan_info, const void *clk_cfg, uint32_t expected_bclk)
+{
+    if (chan_info->mode_cfg == NULL || clk_cfg == NULL) {
+        return true;
+    }
+    if (chan_info->bclk_hz != expected_bclk) {
+        return true;
+    }
+
+    switch (chan_info->mode) {
+        case I2S_COMM_MODE_STD: {
+            const i2s_std_clk_config_t *cur = &((const i2s_std_config_t *)chan_info->mode_cfg)->clk_cfg;
+            const i2s_std_clk_config_t *target = (const i2s_std_clk_config_t *)clk_cfg;
+            return cur->sample_rate_hz != target->sample_rate_hz ||
+                   cur->clk_src != target->clk_src ||
+                   cur->mclk_multiple != target->mclk_multiple;
+        }
+#if SOC_I2S_SUPPORTS_TDM
+        case I2S_COMM_MODE_TDM: {
+            const i2s_tdm_clk_config_t *cur = &((const i2s_tdm_config_t *)chan_info->mode_cfg)->clk_cfg;
+            const i2s_tdm_clk_config_t *target = (const i2s_tdm_clk_config_t *)clk_cfg;
+            return cur->sample_rate_hz != target->sample_rate_hz ||
+                   cur->clk_src != target->clk_src ||
+                   cur->mclk_multiple != target->mclk_multiple;
+        }
+#endif  /* SOC_I2S_SUPPORTS_TDM */
+        default:
+            return true;
+    }
+}
+
 int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bits, i2s_clock_src_t clk_src,
                        const esp_codec_dev_sample_info_t *fs)
 {
@@ -227,15 +284,22 @@ int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bit
             if (slot_bits == 24 && (clk_cfg.mclk_multiple % 3) != 0) {
                 clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_384;
             }
+            // Snapshot before the slot call; older IDF may leave BCLK unchanged when the frame width changes.
+            bool clk_changed = _is_clk_changed(&chan_info, &clk_cfg,
+                                               clk_cfg.sample_rate_hz * 2 * slot_cfg.slot_bit_width);
             ret = i2s_channel_reconfig_std_slot(channel, &slot_cfg);
             if (ret != ESP_OK) {
                 ESP_LOGE(TAG, "Failed to reconfigure STD slot, ret=%d", ret);
                 return ESP_CODEC_DEV_DRV_ERR;
             }
-            ret = i2s_channel_reconfig_std_clock(channel, &clk_cfg);
-            if (ret != ESP_OK) {
-                ESP_LOGE(TAG, "Failed to reconfigure STD clock, ret=%d", ret);
-                return ESP_CODEC_DEV_DRV_ERR;
+            // Rewriting an unchanged clock still rebinds MCLK and steps its divider, glitching a running peer
+            if (clk_changed) {
+                ret = i2s_channel_reconfig_std_clock(channel, &clk_cfg);
+                if (ret != ESP_OK) {
+                    ESP_LOGE(TAG, "Failed to reconfigure STD clock, ret=%d", ret);
+                    return ESP_CODEC_DEV_DRV_ERR;
+                }
+                _rebind_mclk_to_master(&chan_info);
             }
 
             /* STD clk_cfg.bclk_div exists since IDF 5.5; log computed divider for all versions */
@@ -353,13 +417,20 @@ int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bit
             slot_cfg.data_bit_width = fs->bits_per_sample;
             slot_cfg.slot_bit_width = slot_bits;
             slot_cfg.ws_width = slot_bits * slot_cfg.total_slot / 2;
+            // Snapshot before the slot call; older IDF may leave BCLK unchanged when the frame width changes.
+            bool clk_changed = _is_clk_changed(&chan_info, &clk_cfg,
+                                               clk_cfg.sample_rate_hz * slot_cfg.total_slot * slot_cfg.slot_bit_width);
             ret = i2s_channel_reconfig_tdm_slot(channel, &slot_cfg);
             if (ret != ESP_OK) {
                 return ESP_CODEC_DEV_DRV_ERR;
             }
-            ret = i2s_channel_reconfig_tdm_clock(channel, &clk_cfg);
-            if (ret != ESP_OK) {
-                return ESP_CODEC_DEV_DRV_ERR;
+            // Rewriting an unchanged clock still rebinds MCLK and steps its divider, glitching a running peer
+            if (clk_changed) {
+                ret = i2s_channel_reconfig_tdm_clock(channel, &clk_cfg);
+                if (ret != ESP_OK) {
+                    return ESP_CODEC_DEV_DRV_ERR;
+                }
+                _rebind_mclk_to_master(&chan_info);
             }
             ESP_LOGI(TAG, "TDM %s: %" PRIu32 "Hz data/slot=%d/%db ws=%" PRIu32 " slots=%" PRIu32
                           " mask=0x%x mclk=%dx bdiv=%" PRIu32,

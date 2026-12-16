@@ -184,6 +184,23 @@ int audio_hw_set_sysclk(const audio_hw_base_t *h, const esp_codec_dev_sys_clk_in
  */
 int audio_hw_set_adc_label(const audio_hw_base_t *h, const char *label);
 
+/**
+ * @brief  Get the codec's default MCLK multiple for a sample format
+ *
+ *         Optional. Called when `fs->mclk_multiple` is 0 so codecs with non-256
+ *         MCLK constraints can supply their own default multiple.
+ *
+ * @param[in]   h              Codec hardware base
+ * @param[in]   fs             Sample information to resolve MCLK multiple for
+ * @param[out]  mclk_multiple  Resolved MCLK multiple (> 0)
+ *
+ * @return
+ *       - ESP_CODEC_DEV_OK           Resolved MCLK multiple written to @p mclk_multiple
+ *       - ESP_CODEC_DEV_INVALID_ARG  h, fs, or mclk_multiple is NULL
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  The codec does not implement `get_mclk_multiple` or rejects @p fs
+ */
+int audio_hw_get_mclk_multiple(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs, int *mclk_multiple);
+
 #ifdef __cplusplus
 }
 #endif  /* __cplusplus */

@@ -443,13 +443,39 @@ static int codec_dev_bus_validate_plan(const codec_dev_i2s_reconfig_plan_t *plan
     return ESP_CODEC_DEV_OK;
 }
 
+static inline bool codec_dev_bus_stream_clock_changed(const codec_dev_i2s_stream_reconfig_plan_t *plan)
+{
+    if (!codec_dev_i2s_stream_plan_needs_apply(plan)) {
+        return false;
+    }
+    return plan->old_bus.mode != plan->new_bus.mode ||
+           plan->old_bus.sample_rate != plan->new_bus.sample_rate ||
+           plan->old_bus.mclk_multiple != plan->new_bus.mclk_multiple ||
+           plan->old_bus.slot_bit != plan->new_bus.slot_bit ||
+           plan->old_bus.total_frame_bits != plan->new_bus.total_frame_bits;
+}
+
+static inline bool codec_dev_bus_should_cycle_peer(const codec_dev_i2s_reconfig_plan_t *plan)
+{
+    bool peer_needs_apply = codec_dev_i2s_stream_plan_needs_apply(&plan->peer);
+    bool active_clk_changed = codec_dev_bus_stream_clock_changed(&plan->active);
+    return (peer_needs_apply || active_clk_changed) && plan->peer.was_enabled;
+}
+
+static inline bool codec_dev_bus_should_cycle_active(const codec_dev_i2s_reconfig_plan_t *plan)
+{
+    bool active_needs_apply = codec_dev_i2s_stream_plan_needs_apply(&plan->active);
+    bool peer_needs_apply = codec_dev_i2s_stream_plan_needs_apply(&plan->peer);
+    return (active_needs_apply || peer_needs_apply) && plan->active.was_enabled;
+}
+
 static void codec_dev_bus_restore_original_enable_states(const codec_dev_i2s_reconfig_plan_t *plan,
                                                          const codec_dev_i2s_ops_t *ops, void *ctx)
 {
-    if (codec_dev_i2s_stream_plan_needs_apply(&plan->peer) && plan->peer.was_enabled) {
+    if (codec_dev_bus_should_cycle_peer(plan)) {
         ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_PEER, true);
     }
-    if (codec_dev_i2s_stream_plan_needs_apply(&plan->active) && plan->active.was_enabled) {
+    if (codec_dev_bus_should_cycle_active(plan)) {
         ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_ACTIVE, true);
     }
 }
@@ -465,13 +491,13 @@ static void codec_dev_bus_disable_affected_streams(const codec_dev_i2s_reconfig_
     if (active_disabled_ok != NULL) {
         *active_disabled_ok = true;
     }
-    if (codec_dev_i2s_stream_plan_needs_apply(&plan->peer)) {
+    if (codec_dev_i2s_stream_plan_needs_apply(&plan->peer) || codec_dev_bus_should_cycle_peer(plan)) {
         bool disabled_ok = ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_PEER, false) == ESP_CODEC_DEV_OK;
         if (peer_disabled_ok != NULL) {
             *peer_disabled_ok = disabled_ok;
         }
     }
-    if (codec_dev_i2s_stream_plan_needs_apply(&plan->active)) {
+    if (codec_dev_i2s_stream_plan_needs_apply(&plan->active) || codec_dev_bus_should_cycle_active(plan)) {
         bool disabled_ok = ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_ACTIVE, false) == ESP_CODEC_DEV_OK;
         if (active_disabled_ok != NULL) {
             *active_disabled_ok = disabled_ok;
@@ -610,22 +636,24 @@ int codec_dev_i2s_apply_plan(const codec_dev_i2s_reconfig_plan_t *plan, const co
 
     const bool peer_needs_apply = codec_dev_i2s_stream_plan_needs_apply(&plan->peer);
     const bool active_needs_apply = codec_dev_i2s_stream_plan_needs_apply(&plan->active);
+    const bool cycle_peer = codec_dev_bus_should_cycle_peer(plan);
+    const bool cycle_active = codec_dev_bus_should_cycle_active(plan);
     bool attempted_peer_apply_bus = false;
     bool attempted_active_apply_bus = false;
     bool peer_disabled_ok = true;
     bool active_disabled_ok = true;
 
-    if (peer_needs_apply && plan->peer.was_enabled) {
+    if (cycle_peer) {
         ret = ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_PEER, false);
         if (ret != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "Apply plan failed: disable peer returned %d", ret);
             return ret;
         }
     }
-    if (active_needs_apply && plan->active.was_enabled) {
+    if (cycle_active) {
         ret = ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_ACTIVE, false);
         if (ret != ESP_CODEC_DEV_OK) {
-            /* The peer was already stopped above when it also needed reconfigure, and nothing has been
+            /* The peer was already stopped above when it also needed cycling, and nothing has been
                applied yet, so the old geometry is still live and bringing both sides back up is safe.
                Without this the peer stays silent after a failed reconfigure and was_enabled is gone. */
             ESP_LOGE(TAG, "Apply plan failed: disable active returned %d", ret);
@@ -651,14 +679,14 @@ int codec_dev_i2s_apply_plan(const codec_dev_i2s_reconfig_plan_t *plan, const co
         }
     }
 
-    if (peer_needs_apply && plan->peer.was_enabled) {
+    if (cycle_peer) {
         ret = ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_PEER, true);
         if (ret != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "Apply plan failed: enable peer returned %d", ret);
             goto rollback_bus;
         }
     }
-    if (active_needs_apply && plan->active.was_enabled) {
+    if (cycle_active) {
         ret = ops->set_enabled(ctx, CODEC_DEV_I2S_STREAM_ACTIVE, true);
         if (ret != ESP_CODEC_DEV_OK) {
             ESP_LOGE(TAG, "Apply plan failed: enable active returned %d", ret);

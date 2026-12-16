@@ -67,7 +67,7 @@ I2S mode（STD、TDM、PDM 等）由 data interface 从底层 I2S channel 查询
 | --- | --- | --- |
 | 设置输入总增益 | `esp_codec_dev_set_in_gain()` | 对 ADC 输入通道设置统一增益，单位为 dB。 |
 | 按通道设置输入增益 | `esp_codec_dev_set_in_channel_gain()` | 使用 `channel_mask` 对指定输入通道设置增益。 |
-| 获取输入增益 | `esp_codec_dev_get_in_gain()` | 返回保存的输入增益值。 |
+| 获取输入增益 | `esp_codec_dev_get_in_gain()` | 返回保存的输入增益值（多通道增益不同时返回通道 0 的增益）。 |
 | 设置输入静音 | `esp_codec_dev_set_in_mute()` | 调用 ADC mute 能力。 |
 | 获取输入静音 | `esp_codec_dev_get_in_mute()` | 返回当前输入静音标志。 |
 

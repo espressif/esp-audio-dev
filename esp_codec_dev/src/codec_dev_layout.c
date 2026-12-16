@@ -698,6 +698,19 @@ int codec_dev_layout_resolve_hw_fs(codec_dev_t *dev, const esp_codec_dev_channel
     *hw_fs = dev->fs;
     hw_fs->channel_mask = new_ch_mask;
     hw_fs->channel = new_ch_num;
+    if (new_ch_num != dev->fs.channel && dev->codec_if != NULL) {
+        int resolved = 0;
+        ret = audio_hw_get_mclk_multiple(&dev->codec_if->hw_base, hw_fs, &resolved);
+        if (ret == ESP_CODEC_DEV_OK && resolved > 0 && resolved <= UINT16_MAX) {
+            hw_fs->mclk_multiple = (uint16_t)resolved;
+        } else if (ret == ESP_CODEC_DEV_OK) {
+            ESP_LOGW(TAG, "Invalid MCLK multiple %d for %d channels, keeping %d",
+                     resolved, new_ch_num, hw_fs->mclk_multiple);
+        } else if (ret != ESP_CODEC_DEV_NOT_SUPPORT) {
+            ESP_LOGW(TAG, "MCLK multiple query failed for %d channels (ret=0x%x), keeping %d",
+                     new_ch_num, ret, hw_fs->mclk_multiple);
+        }
+    }
     return ESP_CODEC_DEV_OK;
 }
 

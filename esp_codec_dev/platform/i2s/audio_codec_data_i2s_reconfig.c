@@ -25,20 +25,10 @@ typedef struct {
 } i2s_duplex_reconfig_t;
 
 /**
- * @brief  State required to apply or roll back one idle clock peer transaction
+ * @brief  Reconfiguration state for an idle I2S peer
  *
- *         An idle peer is the opposite-direction I2S channel on the same port. It is already
- *         initialized as a master (so it may drive BCLK, WS, or MCLK), but it has no running
- *         application request: either it has never been opened, or it is not being kept running.
- *         It therefore does not join duplex negotiation. The active stream still cannot ignore it,
- *         because a master peer that is left on a different frame geometry would clock the bus
- *         incorrectly. The idle peer keeps its own I2S mode and matches the active frame width:
- *         STD always uses two slots and widens them, TDM copies the active slot geometry. It is
- *         configured first, then referenced so the clocks stay up, then the active stream is applied.
- *
- *         A running peer (valid app_fs and kept running) is not idle: both sides negotiate one
- *         duplex bus. An initialized slave peer is also not idle: it does not provide clocks, so
- *         the active stream uses the active-only path.
+ *         An idle master must match the active frame width before it supplies clocks.
+ *         An idle slave may be pre-aligned without acquiring a clock reference.
  */
 typedef struct {
     i2s_data_t                           *peer_data;          /*!< Idle peer data interface */
@@ -285,30 +275,14 @@ static int _apply_active_stream_plan(const codec_dev_i2s_stream_reconfig_plan_t 
     return _apply_reconfig_plan(&plan, &reconfig_context);
 }
 
+/* Both callers select an initialized peer and pass a zeroed transaction. */
 static int _prepare_idle_peer_reconfig(i2s_data_t *peer_data, bool peer_is_playback,
                                        const esp_codec_dev_bus_info_t *active_bus,
                                        i2s_idle_peer_reconfig_t *txn)
 {
-    memset(txn, 0, sizeof(*txn));
-    if (peer_data == NULL || active_bus == NULL) {
-        ESP_LOGE(TAG, "Prepare idle peer failed: invalid argument");
-        return ESP_CODEC_DEV_INVALID_ARG;
-    }
-    i2s_chan_handle_t peer_channel = _get_channel_handle(peer_data, peer_is_playback);
-    if (peer_channel == NULL || !_is_master(peer_channel) || !_is_initialized(peer_channel)) {
-        ESP_LOGE(TAG, "Prepare idle peer failed: peer is not an initialized master");
-        return ESP_CODEC_DEV_INVALID_ARG;
-    }
-
     esp_codec_dev_bus_info_t configured_peer_bus = {0};
     int ret = _get_configured_stream_bus(peer_data, peer_is_playback, &configured_peer_bus);
-    if (ret == ESP_CODEC_DEV_NOT_SUPPORT) {
-        ESP_LOGE(TAG, "Prepare idle peer failed: peer %s is not an STD or TDM stream",
-                 _bus_dir_name(peer_is_playback));
-        return ESP_CODEC_DEV_NOT_SUPPORT;
-    }
     if (ret != ESP_CODEC_DEV_OK) {
-        /* _get_configured_stream_bus already logged */
         return ret;
     }
 
@@ -319,8 +293,6 @@ static int _prepare_idle_peer_reconfig(i2s_data_t *peer_data, bool peer_is_playb
     if (peer_target_bus.mode == ESP_CODEC_DEV_I2S_MODE_STD_PHILIPS) {
         uint8_t std_slot_bit = (uint8_t)(active_bus->total_frame_bits / CODEC_DEV_I2S_STD_TOTAL_SLOT);
         if (!codec_dev_i2s_is_legal_slot_bit(std_slot_bit)) {
-            ESP_LOGE(TAG, "Prepare idle peer failed: STD %s cannot build a %u-bit frame from two %u-bit slots",
-                     _bus_dir_name(peer_is_playback), active_bus->total_frame_bits, std_slot_bit);
             return ESP_CODEC_DEV_NOT_SUPPORT;
         }
         peer_target_bus.total_slot = CODEC_DEV_I2S_STD_TOTAL_SLOT;
@@ -331,7 +303,7 @@ static int _prepare_idle_peer_reconfig(i2s_data_t *peer_data, bool peer_is_playb
     }
     txn->peer_plan.old_bus = configured_peer_bus;
     txn->peer_plan.new_bus = peer_target_bus;
-    txn->peer_plan.was_enabled = _is_enabled(peer_channel);
+    txn->peer_plan.was_enabled = _is_enabled(_get_channel_handle(peer_data, peer_is_playback));
 
     txn->peer_data = peer_data;
     txn->peer_is_playback = peer_is_playback;
@@ -411,9 +383,32 @@ static int _apply_fs_without_planner(i2s_data_t *i2s_data, bool is_playback,
     return ESP_CODEC_DEV_OK;
 }
 
+static bool _can_prealign_idle_slave(i2s_data_t *i2s_data, bool is_playback,
+                                     i2s_data_t *peer_data,
+                                     const codec_dev_i2s_stream_reconfig_plan_t *active_plan)
+{
+    i2s_chan_handle_t active_channel = _get_channel_handle(i2s_data, is_playback);
+    i2s_chan_handle_t peer_channel = peer_data ? _get_channel_handle(peer_data, !is_playback) : NULL;
+
+    /* 1. Pairing and role mismatch: paired full-duplex channels with active as master and peer as slave. */
+    if (active_channel == NULL || peer_channel == NULL ||
+        _get_peer_channel(active_channel) != peer_channel ||
+        !_is_master(active_channel) || _is_master(peer_channel)) {
+        return false;
+    }
+
+    /* 2. State check: peer is initialized and idle while active is stopped or changing its bus. */
+    if (!_is_initialized(peer_channel) || _is_enabled(peer_channel) ||
+        _should_keep_running(peer_data, !is_playback)) {
+        return false;
+    }
+    return !active_plan->was_enabled || codec_dev_i2s_stream_plan_needs_apply(active_plan);
+}
+
 static int _apply_fs_active_only(i2s_data_t *i2s_data, bool is_playback,
                                  const esp_codec_dev_sample_info_t *app_fs,
-                                 const codec_dev_i2s_request_t *active_request)
+                                 const codec_dev_i2s_request_t *active_request,
+                                 i2s_data_t *peer_data)
 {
     codec_dev_i2s_candidate_t active_candidate = {0};
     int ret = codec_dev_i2s_resolve(active_request, &active_candidate);
@@ -435,13 +430,38 @@ static int _apply_fs_active_only(i2s_data_t *i2s_data, bool is_playback,
     _log_app_to_bus("Active-only", _bus_dir_name(is_playback),
                     &active_request->sample_info, &active_candidate.bus);
     _log_reconfig_plan("active", is_playback, &plan.active);
+
+    /* Pre-align an idle full-duplex slave through plan.peer while the master is
+     * stopped or being reconfigured, so a later slave open while the master is
+     * streaming only has to update its slot mask without touching the clock. */
+    bool has_idle_slave_plan = false;
+    if (_can_prealign_idle_slave(i2s_data, is_playback, peer_data, &plan.active)) {
+        i2s_idle_peer_reconfig_t idle_slave = {0};
+        int peer_ret = _prepare_idle_peer_reconfig(peer_data, !is_playback, &active_candidate.bus, &idle_slave);
+        if (peer_ret != ESP_CODEC_DEV_OK) {
+            ESP_LOGD(TAG, "Skip idle slave %s pre-align for %u-bit frame: ret=%d",
+                     _bus_dir_name(!is_playback), active_candidate.bus.total_frame_bits, peer_ret);
+        } else if (codec_dev_i2s_stream_plan_needs_apply(&idle_slave.peer_plan)) {
+            plan.peer = idle_slave.peer_plan;
+            reconfig_context.peer = idle_slave.peer_context;
+            has_idle_slave_plan = true;
+            _log_reconfig_plan("peer", !is_playback, &plan.peer);
+        }
+    }
+
     ret = _apply_reconfig_plan(&plan, &reconfig_context);
     if (ret != ESP_CODEC_DEV_OK) {
+        if (has_idle_slave_plan) {
+            _invalidate_stream_bus(peer_data, !is_playback);
+        }
         if (codec_dev_i2s_stream_plan_needs_apply(&plan.active)) {
             _invalidate_stream_bus(i2s_data, is_playback);
         }
         /* _apply_reconfig_plan already logged */
         return ret;
+    }
+    if (has_idle_slave_plan) {
+        _get_stream_state(peer_data, !is_playback)->bus_info = plan.peer.new_bus;
     }
     _commit_stream_state(i2s_data, is_playback, app_fs, &active_candidate.bus);
     return ESP_CODEC_DEV_OK;
@@ -471,6 +491,36 @@ static int _apply_fs_with_peer_request(i2s_data_t *i2s_data, bool is_playback,
     i2s_data_t *rx_data = is_playback ? peer_data : i2s_data;
     const esp_codec_dev_sample_info_t *tx_app_fs = is_playback ? app_fs : &peer_stream->app_fs;
     const esp_codec_dev_sample_info_t *rx_app_fs = is_playback ? &peer_stream->app_fs : app_fs;
+
+    codec_dev_i2s_request_t aligned_tx_req = {0};
+    codec_dev_i2s_request_t aligned_rx_req = {0};
+    esp_codec_dev_sample_info_t aligned_tx_app_fs = {0};
+    esp_codec_dev_sample_info_t aligned_rx_app_fs = {0};
+    if (tx_request->sample_info.sample_rate == rx_request->sample_info.sample_rate &&
+        tx_request->sample_info.mclk_multiple > 0 &&
+        rx_request->sample_info.mclk_multiple > 0 &&
+        tx_request->sample_info.mclk_multiple != rx_request->sample_info.mclk_multiple) {
+        uint32_t tx_bits = (uint32_t)tx_request->sample_info.channel * tx_request->sample_info.bits_per_sample;
+        uint32_t rx_bits = (uint32_t)rx_request->sample_info.channel * rx_request->sample_info.bits_per_sample;
+        if (tx_bits != rx_bits) {
+            uint16_t common_mclk = (tx_bits > rx_bits)
+                                       ? tx_request->sample_info.mclk_multiple
+                                       : rx_request->sample_info.mclk_multiple;
+            aligned_tx_req = *tx_request;
+            aligned_rx_req = *rx_request;
+            aligned_tx_req.sample_info.mclk_multiple = common_mclk;
+            aligned_rx_req.sample_info.mclk_multiple = common_mclk;
+            tx_request = &aligned_tx_req;
+            rx_request = &aligned_rx_req;
+
+            aligned_tx_app_fs = *tx_app_fs;
+            aligned_rx_app_fs = *rx_app_fs;
+            aligned_tx_app_fs.mclk_multiple = common_mclk;
+            aligned_rx_app_fs.mclk_multiple = common_mclk;
+            tx_app_fs = &aligned_tx_app_fs;
+            rx_app_fs = &aligned_rx_app_fs;
+        }
+    }
 
     ESP_LOGI(TAG, "Negotiate duplex bus: port=%u active=%s mode=%s peer=%s",
              i2s_data->port, _bus_dir_name(is_playback), _bus_mode_name(active_request->mode),
@@ -526,7 +576,8 @@ static int _apply_fs_with_idle_peer(i2s_data_t *i2s_data, bool is_playback,
     i2s_idle_peer_reconfig_t idle_txn = {0};
     ret = _prepare_idle_peer_reconfig(peer_data, !is_playback, &active_candidate.bus, &idle_txn);
     if (ret != ESP_CODEC_DEV_OK) {
-        /* _prepare_idle_peer_reconfig already logged */
+        ESP_LOGE(TAG, "Prepare idle master %s failed for %u-bit frame: ret=%d",
+                 _bus_dir_name(!is_playback), active_candidate.bus.total_frame_bits, ret);
         return ret;
     }
 
@@ -624,7 +675,7 @@ int i2s_data_reconfig_apply_fs(i2s_data_t *i2s_data, bool is_playback,
        2. the peer channel is a slave: it follows the external clock and imposes no frame
        3. the peer is a master still in I2S_COMM_MODE_NONE: no slot geometry to match yet, it
           negotiates when its own open runs */
-    return _apply_fs_active_only(i2s_data, is_playback, app_fs, &active_request);
+    return _apply_fs_active_only(i2s_data, is_playback, app_fs, &active_request, peer_data);
 }
 
 int i2s_data_reconfig_apply_self_duplex(i2s_data_t *i2s_data, const esp_codec_dev_sample_info_t *app_fs)

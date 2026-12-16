@@ -60,6 +60,7 @@ esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *codec_dev_cfg);
  *       - ESP_CODEC_DEV_OK           Open success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
  *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support or driver not ready yet
+ *       - ESP_CODEC_DEV_WRONG_STATE  A previous shutdown is incomplete or the channel is in use
  */
 int esp_codec_dev_open(esp_codec_dev_handle_t codec, esp_codec_dev_sample_info_t *fs);
 
@@ -373,7 +374,7 @@ int esp_codec_dev_get_out_mute(esp_codec_dev_handle_t codec, bool *muted);
  * @return
  *       - ESP_CODEC_DEV_OK           Set input gain success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
- *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support input mode
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  Input gain control is not supported
  *       - ESP_CODEC_DEV_WRONG_STATE  Driver not open yet
  */
 int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t codec, float db_value);
@@ -388,7 +389,7 @@ int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t codec, float db_value);
  * @return
  *       - ESP_CODEC_DEV_OK           Set input gain success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
- *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support input mode
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  Per-channel input gain control is not supported
  *       - ESP_CODEC_DEV_WRONG_STATE  Driver not open yet
  */
 int esp_codec_dev_set_in_channel_gain(esp_codec_dev_handle_t codec, uint16_t channel_mask, float db_value);
@@ -396,8 +397,8 @@ int esp_codec_dev_set_in_channel_gain(esp_codec_dev_handle_t codec, uint16_t cha
 /**
  * @brief  Get codec input gain
  *
- * @note  Returns the uniform input gain set via esp_codec_dev_set_in_gain(). Per-channel gains
- *        applied through esp_codec_dev_set_in_channel_gain() are not tracked individually.
+ * @note  When different gains are set across channels via `esp_codec_dev_set_in_channel_gain()`,
+ *        this function returns the cached gain of channel 0.
  *
  * @param[in]   codec     Codec device handle
  * @param[out]  db_value  Input gain to get
@@ -419,7 +420,7 @@ int esp_codec_dev_get_in_gain(esp_codec_dev_handle_t codec, float *db_value);
  * @return
  *       - ESP_CODEC_DEV_OK           Set input mute success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
- *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support input mode
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  Input mute control is not supported
  *       - ESP_CODEC_DEV_WRONG_STATE  Driver not open yet
  */
 int esp_codec_dev_set_in_mute(esp_codec_dev_handle_t codec, bool mute);
@@ -493,6 +494,7 @@ int esp_codec_dev_dump_reg(esp_codec_dev_handle_t codec);
  *
  * @note  Callers must ensure concurrent read/write operations have stopped before calling
  *        esp_codec_dev_close() or esp_codec_dev_delete().
+ *        If data shutdown fails, retry close before reopening or sharing the same channels.
  *
  * @param[in]  codec  Codec device handle
  *

@@ -37,6 +37,8 @@ struct audio_hw_base_t {
     int (*set_sysclk)(const audio_hw_base_t *h,
                       const esp_codec_dev_sys_clk_info_t *clk_info);    /*!< Cache committed bus clock geometry */
     int (*set_adc_label)(const audio_hw_base_t *h, const char *label);  /*!< Set copied ADC channel labels while ADC is disabled */
+    int (*get_mclk_multiple)(const audio_hw_base_t *h,
+                             const esp_codec_dev_sample_info_t *fs, int *mclk_multiple);  /*!< Get default MCLK multiple recommended by codec (optional, user need choose correct one) */
 };
 
 #ifdef __cplusplus
