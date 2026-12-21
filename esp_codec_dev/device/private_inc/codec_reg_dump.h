@@ -116,9 +116,9 @@ static inline void codec_reg_dump_print_header(const codec_reg_dump_ctx_t *ctx)
             pos += snprintf(line + pos, sizeof(line) - (size_t)pos, " ");
         }
         if (ctx->val_digits >= 4) {
-            pos += snprintf(line + pos, sizeof(line) - (size_t)pos, "   %02x", c);
+            pos += snprintf(line + pos, sizeof(line) - (size_t)pos, "   %02x", (unsigned)c);
         } else {
-            pos += snprintf(line + pos, sizeof(line) - (size_t)pos, " %02x", c);
+            pos += snprintf(line + pos, sizeof(line) - (size_t)pos, " %02x", (unsigned)c);
         }
         if (pos < 0 || (size_t)pos >= sizeof(line)) {
             break;
@@ -130,7 +130,7 @@ static inline void codec_reg_dump_print_header(const codec_reg_dump_ctx_t *ctx)
 static inline void codec_reg_dump_print_row(const codec_reg_dump_ctx_t *ctx, int row_base)
 {
     char line[128];
-    int pos = snprintf(line, sizeof(line), "0x%02x", row_base);
+    int pos = snprintf(line, sizeof(line), "0x%02x", (unsigned)row_base);
     for (int c = 0; c < CODEC_REG_DUMP_COLS; c++) {
         if (c == 8) {
             pos += snprintf(line + pos, sizeof(line) - (size_t)pos, " ");

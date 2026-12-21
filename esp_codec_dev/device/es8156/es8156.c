@@ -126,7 +126,7 @@ static int es8156_set_vol(const audio_codec_if_t *h, int ch_mask, float volume)
     volume -= codec->hw_gain;
     int reg = esp_codec_dev_vol_calc_reg(&vol_range, volume);
     int ret = es8156_write_reg(codec, ES8156_VOLUME_CONTROL_REG14, reg);
-    ESP_LOGD(TAG, "Set volume reg:%x db:%f", reg, volume);
+    ESP_LOGD(TAG, "Set volume reg:%x db:%f", (unsigned)reg, volume);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 

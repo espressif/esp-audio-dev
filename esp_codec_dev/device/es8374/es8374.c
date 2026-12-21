@@ -375,6 +375,7 @@ static int es8374_config_fmt(audio_codec_es8374_t *codec, es_i2s_fmt_t fmt)
 
 static int es8374_config_dac_output(audio_codec_es8374_t *codec, es_dac_output_t output)
 {
+    (void)output;
     int ret = 0;
     int reg = 0;
     ret = es8374_write_reg(codec, 0x1d, 0x02);
@@ -389,6 +390,7 @@ static int es8374_config_dac_output(audio_codec_es8374_t *codec, es_dac_output_t
 
 static int es8374_config_adc_input(audio_codec_es8374_t *codec, es_adc_input_t input)
 {
+    (void)input;
     int ret = 0;
     int reg = 0;
     ret |= es8374_read_reg(codec, 0x21, &reg);

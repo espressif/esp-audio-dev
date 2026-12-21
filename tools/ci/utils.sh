@@ -6,7 +6,35 @@ export ADF_PATH
 # GitHub prefix kept by upstream submodules nested inside esp-idf (e.g. CMock -> unity / cexception).
 : "${CI_GITHUB_URL_PREFIX=https://github.com/}"
 # Mirror replacing ${CI_GITHUB_URL_PREFIX} while fetching esp-idf submodules; set empty to use github.com.
-: "${CI_GITHUB_MIRROR_PREFIX=https://jihulab.com/esp-mirror/}"
+: "${CI_GITHUB_MIRROR_PREFIX=http://ci.espressif.cn:3000/}"
+
+function add_gitlab_local_dns() {
+  local ip="${GITLAB_LOCAL_DNS_IP:-192.168.2.181}"
+  local host="${GITLAB_LOCAL_DNS_HOST:-gitlab.espressif.cn}"
+  local hosts_file="${GITLAB_HOSTS_FILE:-/etc/hosts}"
+
+  if grep -qE "^[[:space:]]*${ip}[[:space:]]+${host}([[:space:]]|$)" "${hosts_file}" 2>/dev/null; then
+    printf "Hosts file already has %s %s\n" "${ip}" "${host}"
+    return 0
+  fi
+
+  local tmp
+  tmp="$(mktemp)"
+  grep -vE "(^|[[:space:]])${host}([[:space:]]|$)" "${hosts_file}" >"${tmp}" || true
+  printf "%s %s\n" "${ip}" "${host}" >>"${tmp}"
+
+  if [[ -w "${hosts_file}" ]]; then
+    cat "${tmp}" >"${hosts_file}"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo cp "${tmp}" "${hosts_file}"
+  else
+    rm -f "${tmp}"
+    printf "Unable to update %s for %s\n" "${hosts_file}" "${host}" >&2
+    return 1
+  fi
+  rm -f "${tmp}"
+  printf "Updated %s: %s %s\n" "${hosts_file}" "${ip}" "${host}"
+}
 
 function add_ssh_keys() {
   local key_string="${1}"
@@ -461,8 +489,20 @@ function fetch_idf_branch() {
 
 function set_env_variable() {
   export LDGEN_CHECK_MAPPING=
-  export PEDANTIC_CFLAGS="-w"
-  export EXTRA_CFLAGS=${PEDANTIC_CFLAGS} && export EXTRA_CXXFLAGS=${EXTRA_CFLAGS}
+  # Reuse PEDANTIC_CFLAGS/CXXFLAGS exported by IDF configure_ci_environment.sh
+  # in CI, and fall back to the same flags for local runs. Extra strict flags are
+  # scoped to esp_codec_dev and test apps via cmake/strict_warnings.cmake.
+  if [ "${IDF_TOOLCHAIN}" != "clang" ]; then
+    : "${PEDANTIC_CFLAGS:=-Werror -Werror=deprecated-declarations -Werror=unused-variable -Werror=unused-but-set-variable -Werror=unused-function -Wstrict-prototypes}"
+    : "${PEDANTIC_CXXFLAGS:=-Werror -Werror=deprecated-declarations -Werror=unused-variable -Werror=unused-but-set-variable -Werror=unused-function}"
+  else
+    : "${PEDANTIC_CFLAGS:=-Werror}"
+    : "${PEDANTIC_CXXFLAGS:=-Werror}"
+  fi
+  export PEDANTIC_CFLAGS PEDANTIC_CXXFLAGS
+  export EXTRA_CFLAGS="${PEDANTIC_CFLAGS}"
+  export EXTRA_CXXFLAGS="${PEDANTIC_CXXFLAGS}"
+  export ESP_CODEC_DEV_STRICT_WARNINGS=1
   export PYTHONPATH="$IDF_PATH/tools:$IDF_PATH/tools/esp_app_trace:$IDF_PATH/components/partition_table:$IDF_PATH/tools/ci/python_packages:$PYTHONPATH"
   export PYTHONPATH="$CI_TOOLS_PATH:$PYTHONPATH"
 
@@ -820,6 +860,7 @@ function git_clone_ci_tools() {
 }
 
 function before_script() {
+  add_gitlab_local_dns
   add_gitlab_ssh_keys
   update_submodule_remote
   update_submodule

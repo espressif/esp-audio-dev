@@ -16,12 +16,12 @@
 
 static const char *TAG = "ES8311_ALC";
 
-#define ES8311_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES8311_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static inline void _limit_to_min_max(int *data, int min, int max)
@@ -41,7 +41,7 @@ static int es8311_set_max_min_gain(const audio_hw_base_t *hw_base, float max_gai
     _limit_to_min_max(&min_gain_reg, 0x00, 0x0F);
     reg = (max_gain_reg << 4) | min_gain_reg;
     ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG19, reg), "Set ALC max min gain");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG19, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG19, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 
@@ -59,7 +59,7 @@ static int es8311_set_noise_gate(const audio_hw_base_t *hw_base, float threshold
     _limit_to_min_max(&noise_gate_reg, 0x00, 0x0F);
     reg |= noise_gate_reg;
     ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG1A, reg), "Set noise gate");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG1A, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG1A, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 
@@ -75,7 +75,7 @@ static int es8311_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
     ES8311_RETURN_ON_ERROR(audio_hw_get_reg(hw_base, ES8311_ADC_REG1A, &reg), "Get ALC noise gate");
     reg = (0x03 << 4) | (reg & 0x0F);
     ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG1A, reg), "Set ALC noise gate mode");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG1A, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG1A, (unsigned)reg);
 
     int tmp = audio_hw_get_reg(hw_base, ES8311_ADC_REG18, &reg);
     ES8311_RETURN_ON_ERROR(tmp, "Get ALC control");
@@ -83,7 +83,7 @@ static int es8311_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
     if (alc_cfg->noise_gate_mode != ESP_AUDIO_HW_ALC_NOISE_GATE_DISABLE) {
         reg |= 0x40;
         ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG18, reg), "Set ALC control");
-        ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG18, reg);
+        ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG18, (unsigned)reg);
 
         tmp = audio_hw_get_reg(hw_base, ES8311_ADC_REG1B, &reg);
         ES8311_RETURN_ON_ERROR(tmp, "Get ALC fade mode");
@@ -92,10 +92,10 @@ static int es8311_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
             reg = (0x07 << 4) | reg;
         }
         ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG1B, reg), "Set ALC fade mode");
-        ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG1B, reg);
+        ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG1B, (unsigned)reg);
     } else {
         ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG18, reg), "Disable ALC noise gate");
-        ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG18, reg);
+        ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG18, (unsigned)reg);
     }
 
     return ESP_CODEC_DEV_OK;
@@ -110,7 +110,7 @@ static int es8311_set_alc_channel(const audio_hw_base_t *hw_base, int channel_ma
         reg |= 0x80;
     }
     ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG18, reg), "Set ALC channel");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x, alc is %s", ES8311_ADC_REG18, reg, channel_mask ? "enabled" : "disabled");
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x, alc is %s", (unsigned)ES8311_ADC_REG18, (unsigned)reg, channel_mask ? "enabled" : "disabled");
     return ESP_CODEC_DEV_OK;
 }
 
@@ -123,7 +123,7 @@ static int es8311_set_alc_target_gain(const audio_hw_base_t *hw_base, float targ
     _limit_to_min_max(&target_gain_reg, 0x00, 0x0F);
     reg |= (target_gain_reg << 4);
     ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_ADC_REG19, reg), "Set ALC target gain");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_ADC_REG19, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_ADC_REG19, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 

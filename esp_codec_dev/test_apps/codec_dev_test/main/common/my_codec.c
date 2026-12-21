@@ -54,6 +54,8 @@ static const esp_codec_dev_vol_range_t vol_range = {
  */
 static int my_codec_data_open(const audio_codec_data_if_t *h, void *data_cfg, int cfg_size)
 {
+    (void)data_cfg;
+    (void)cfg_size;
     my_codec_data_t *data_if = (my_codec_data_t *)h;
     data_if->is_open = true;
     return 0;
@@ -68,6 +70,7 @@ static bool my_codec_data_is_open(const audio_codec_data_if_t *h)
 static int my_codec_data_set_fmt(const audio_codec_data_if_t *h, esp_codec_dev_type_t dev_caps,
                                  esp_codec_dev_sample_info_t *fs)
 {
+    (void)dev_caps;
     my_codec_data_t *data_if = (my_codec_data_t *)h;
     memcpy(&data_if->fmt, fs, sizeof(esp_codec_dev_sample_info_t));
     return 0;
@@ -85,6 +88,7 @@ static int my_codec_data_read(const audio_codec_data_if_t *h, uint8_t *data, int
 
 static int my_codec_data_write(const audio_codec_data_if_t *h, uint8_t *data, int size)
 {
+    (void)data;
     my_codec_data_t *data_if = (my_codec_data_t *)h;
     data_if->write_idx += size;
     return 0;
@@ -97,7 +101,7 @@ static int my_codec_data_close(const audio_codec_data_if_t *h)
     return 0;
 }
 
-const audio_codec_data_if_t *my_codec_data_new()
+const audio_codec_data_if_t *my_codec_data_new(void)
 {
     my_codec_data_t *data_if = (my_codec_data_t *)calloc(1, sizeof(my_codec_data_t));
     if (data_if == NULL) {
@@ -118,6 +122,8 @@ const audio_codec_data_if_t *my_codec_data_new()
  */
 static int my_codec_ctrl_open(const audio_codec_ctrl_if_t *ctrl, void *cfg, int cfg_size)
 {
+    (void)cfg;
+    (void)cfg_size;
     my_codec_ctrl_t *ctrl_if = (my_codec_ctrl_t *)ctrl;
     ctrl_if->is_open = true;
     return 0;
@@ -131,6 +137,7 @@ static bool my_codec_ctrl_is_open(const audio_codec_ctrl_if_t *ctrl)
 
 static int my_codec_ctrl_read_addr(const audio_codec_ctrl_if_t *ctrl, int addr, int addr_len, void *data, int data_len)
 {
+    (void)addr_len;
     my_codec_ctrl_t *ctrl_if = (my_codec_ctrl_t *)ctrl;
     if (data_len == 1 && addr < MY_CODEC_REG_MAX) {
         *(uint8_t *)data = ctrl_if->reg[addr];
@@ -141,6 +148,7 @@ static int my_codec_ctrl_read_addr(const audio_codec_ctrl_if_t *ctrl, int addr, 
 
 static int my_codec_ctrl_write_addr(const audio_codec_ctrl_if_t *ctrl, int addr, int addr_len, void *data, int data_len)
 {
+    (void)addr_len;
     my_codec_ctrl_t *ctrl_if = (my_codec_ctrl_t *)ctrl;
     if (data_len == 1 && addr < MY_CODEC_REG_MAX) {
         ctrl_if->reg[addr] = *(uint8_t *)data;
@@ -156,7 +164,7 @@ static int my_codec_ctrl_close(const audio_codec_ctrl_if_t *ctrl)
     return 0;
 }
 
-const audio_codec_ctrl_if_t *my_codec_ctrl_new()
+const audio_codec_ctrl_if_t *my_codec_ctrl_new(void)
 {
     my_codec_ctrl_t *ctrl_if = (my_codec_ctrl_t *)calloc(1, sizeof(my_codec_ctrl_t));
     if (ctrl_if == NULL) {
@@ -246,6 +254,7 @@ static int my_codec_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t
 
 static int my_codec_dac_mute(const audio_codec_if_t *h, int ch_mask, bool mute)
 {
+    (void)ch_mask;
     my_codec_t *codec = (my_codec_t *)h;
     uint8_t data = (uint8_t)mute;
     codec->muted = mute;
@@ -254,6 +263,7 @@ static int my_codec_dac_mute(const audio_codec_if_t *h, int ch_mask, bool mute)
 
 static int my_codec_dac_set_vol(const audio_codec_if_t *h, int ch_mask, float db)
 {
+    (void)ch_mask;
     my_codec_t *codec = (my_codec_t *)h;
     // Need minus hw_gain to avoid hardware saturation
     db -= codec->hw_gain;
@@ -266,6 +276,7 @@ static int my_codec_dac_set_vol(const audio_codec_if_t *h, int ch_mask, float db
 
 static int my_codec_adc_set_vol(const audio_codec_if_t *h, int ch_mask, float db)
 {
+    (void)ch_mask;
     my_codec_t *codec = (my_codec_t *)h;
     uint8_t data = (uint8_t)(int)db;
     return codec->ctrl_if->write_reg(codec->ctrl_if, MY_CODEC_REG_MIC_GAIN, 1, &data, 1);
@@ -273,6 +284,7 @@ static int my_codec_adc_set_vol(const audio_codec_if_t *h, int ch_mask, float db
 
 static int my_codec_adc_mute(const audio_codec_if_t *h, int ch_mask, bool mute)
 {
+    (void)ch_mask;
     my_codec_t *codec = (my_codec_t *)h;
     uint8_t data = (uint8_t)(int)mute;
     return codec->ctrl_if->write_reg(codec->ctrl_if, MY_CODEC_REG_MIC_MUTE, 1, &data, 1);
@@ -365,6 +377,7 @@ my_codec_proc_state_t *my_codec_get_mutable_proc_state(const audio_hw_base_t *hw
  */
 static int my_codec_vol_open(const audio_codec_vol_if_t *h, esp_codec_dev_sample_info_t *fs, int fade_time)
 {
+    (void)fade_time;
     my_codec_vol_t *vol = (my_codec_vol_t *)h;
     if (vol == NULL) {
         return -1;
@@ -388,6 +401,7 @@ static int my_codec_vol_set(const audio_codec_vol_if_t *h, float db_value)
 
 static int my_codec_vol_process(const audio_codec_vol_if_t *h, uint8_t *in, int len, uint8_t *out, int out_len)
 {
+    (void)out_len;
     my_codec_vol_t *vol = (my_codec_vol_t *)h;
     if (vol == NULL || vol->is_open == false) {
         return -1;
@@ -421,7 +435,7 @@ static int my_codec_vol_close(const audio_codec_vol_if_t *h)
     return 0;
 }
 
-const audio_codec_vol_if_t *my_codec_vol_new()
+const audio_codec_vol_if_t *my_codec_vol_new(void)
 {
     my_codec_vol_t *vol = (my_codec_vol_t *)calloc(1, sizeof(my_codec_vol_t));
     if (vol == NULL) {

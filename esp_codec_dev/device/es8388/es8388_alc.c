@@ -13,12 +13,12 @@
 
 static const char *TAG = "ES8388_ALC";
 
-#define ES8388_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES8388_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static inline int get_power_of_two(int num)
@@ -54,7 +54,7 @@ static int es8388_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
     _limit_to_min_max(&min_gain_reg, 0x00, 0x07);
     reg = (max_gain_reg << 3) | min_gain_reg;
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL10, reg), "Set ALC max min gain");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL10, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL10, (unsigned)reg);
 
     int target_gain_reg = (int)((alc_cfg->target_gain + 16.5) / 1.5);
     int hold_time_reg = (int)(alc_cfg->hold_time_ms / 2.67);
@@ -64,7 +64,7 @@ static int es8388_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
     _limit_to_min_max(&hold_time_reg, 0x00, 0x0F);
     reg = (target_gain_reg << 4) | hold_time_reg;
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL11, reg), "Set ALC target gain");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL11, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL11, (unsigned)reg);
 
     int decay_time_reg = (int)(alc_cfg->decay_time_us / 410);
     int attack_time_reg = (int)(alc_cfg->attack_time_us / 104);
@@ -74,7 +74,7 @@ static int es8388_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
     _limit_to_min_max(&attack_time_reg, 0x00, 0x0F);
     reg = (decay_time_reg << 4) | attack_time_reg;
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL12, reg), "Set ALC timing");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL12, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL12, (unsigned)reg);
 
     int noise_gate_reg = (int)((alc_cfg->noise_gate_threshold + 76.5) / 1.5);
     _limit_to_min_max(&noise_gate_reg, 0x00, 0x1F);
@@ -86,7 +86,7 @@ static int es8388_alc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_al
         reg |= 0x02;
     }
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL14, reg), "Set ALC noise gate");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL14, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL14, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 
@@ -120,7 +120,7 @@ static int es8388_set_alc_channel(const audio_hw_base_t *hw_base, int channel_ma
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL8, vol_reg), "Set left ADC volume");
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL9, vol_reg), "Set right ADC volume");
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL10, reg), "Set ALC channel");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL10, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL10, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 
@@ -137,7 +137,7 @@ static int es8388_set_alc_target_gain(const audio_hw_base_t *hw_base, float targ
     _limit_to_min_max(&target_gain_reg, 0x00, 0x0F);
     reg |= (target_gain_reg << 4);
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL11, reg), "Set ALC target gain");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL11, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL11, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 
@@ -154,7 +154,7 @@ static int es8388_set_noise_gate(const audio_hw_base_t *hw_base, float threshold
     _limit_to_min_max(&noise_gate_reg, 0x00, 0x1F);
     reg |= (noise_gate_reg << 3);
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_ADCCONTROL14, reg), "Set noise gate");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8388_ADCCONTROL14, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8388_ADCCONTROL14, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 

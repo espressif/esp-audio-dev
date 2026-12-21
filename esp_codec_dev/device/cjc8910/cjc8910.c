@@ -5,6 +5,7 @@
  * See LICENSE file for details.
  */
 
+#include <inttypes.h>
 #include <string.h>
 
 #include "esp_log.h"
@@ -275,7 +276,8 @@ static int cjc8910_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t 
     int ret = ESP_CODEC_DEV_OK;
     ret |= cjc8910_set_bits_per_sample(codec, fs->bits_per_sample);
     ret |= cjc8910_config_fmt(codec, CJC8910_I2S_FMT_I2S);
-    ESP_LOGD(TAG, "Set sample_rate:%ld, channel:%d, bits_per_sample:%d", fs->sample_rate, fs->channel, fs->bits_per_sample);
+    ESP_LOGD(TAG, "Set sample_rate:%" PRIu32 ", channel:%d, bits_per_sample:%d",
+             fs->sample_rate, fs->channel, fs->bits_per_sample);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 

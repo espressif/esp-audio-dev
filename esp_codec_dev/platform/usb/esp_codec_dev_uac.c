@@ -312,7 +312,7 @@ int esp_codec_dev_uac_get_info(uint8_t index, esp_codec_dev_uac_info_t *info)
 
     int ret = esp_err_to_codec_err(audio_codec_uac_get_dev_info(index, info));
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Fail to get UAC device info, index=%u, ret=%d", index, ret);
+        ESP_LOGE(TAG, "Fail to get UAC device info, index=%u, ret=%d", (unsigned)index, ret);
     }
     return ret;
 }

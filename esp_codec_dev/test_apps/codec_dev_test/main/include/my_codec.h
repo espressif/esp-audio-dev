@@ -117,13 +117,13 @@ typedef struct {
 /**
  * @brief  Customized codec control interface
  */
-const audio_codec_ctrl_if_t *my_codec_ctrl_new();
+const audio_codec_ctrl_if_t *my_codec_ctrl_new(void);
 
 /**
  * @brief  Customized codec data interface
  *         If use i2s for data path can use `audio_codec_new_i2s_data` directly
  */
-const audio_codec_data_if_t *my_codec_data_new();
+const audio_codec_data_if_t *my_codec_data_new(void);
 
 /**
  * @brief  Customized codec realization
@@ -133,7 +133,7 @@ const audio_codec_if_t *my_codec_new(my_codec_cfg_t *codec_cfg);
 /**
  * @brief  Customized volume algorithm
  */
-const audio_codec_vol_if_t *my_codec_vol_new();
+const audio_codec_vol_if_t *my_codec_vol_new(void);
 
 /**
  * @brief  Get mock codec hardware audio processing state

@@ -142,7 +142,7 @@ bool codec_dev_verify_fs_para(codec_dev_t *dev, esp_codec_dev_sample_info_t *fs)
     uint16_t channel_mask = fs->channel_mask;
     if (channel_mask == 0) {
         channel_mask = (uint16_t)((1U << fs->channel) - 1U);
-        ESP_LOGW(TAG, "Channel mask is not set, default to 0x%x", channel_mask);
+        ESP_LOGW(TAG, "Channel mask is not set, default to 0x%x", (unsigned)channel_mask);
     }
     fs->channel_mask = channel_mask;
 
@@ -358,7 +358,7 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
         if (dev->sw_vol && dev->sw_vol->open) {
             ret = dev->sw_vol->open(dev->sw_vol, &verified_fs, VOL_TRANSITION_TIME);
             if (ret != ESP_CODEC_DEV_OK) {
-                ESP_LOGE(TAG, "Failed to open software volume, ret=0x%x", ret);
+                ESP_LOGE(TAG, "Failed to open software volume, ret=0x%x", (unsigned)ret);
                 goto open_cleanup;
             }
             sw_vol_opened = true;
@@ -368,7 +368,7 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
         esp_codec_dev_sample_info_t data_fs = verified_fs;
         ret = data_if->set_fmt(data_if, dev->dev_caps, &data_fs);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to set data interface format, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set data interface format, ret=0x%x", (unsigned)ret);
             goto open_cleanup;
         }
         verified_fs.mclk_multiple = data_fs.mclk_multiple;
@@ -376,7 +376,7 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
     if (data_if->enable) {
         ret = data_if->enable(data_if, dev->dev_caps, true);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to enable data interface, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to enable data interface, ret=0x%x", (unsigned)ret);
             goto open_cleanup;
         }
         data_if_enabled = true;
@@ -389,14 +389,14 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
         if (codec->hw_base.set_fs) {
             ret = codec->hw_base.set_fs(&codec->hw_base, &verified_fs, dev->dev_caps);
             if (ret != ESP_CODEC_DEV_OK) {
-                ESP_LOGE(TAG, "Failed to set codec format, ret=0x%x", ret);
+                ESP_LOGE(TAG, "Failed to set codec format, ret=0x%x", (unsigned)ret);
                 goto open_cleanup;
             }
         }
         if (dev->input_opened && codec->adc_if && codec->adc_if->ops.enable) {
             ret = codec->adc_if->ops.enable(codec, true);
             if (ret != ESP_CODEC_DEV_OK) {
-                ESP_LOGE(TAG, "Failed to enable ADC, ret=0x%x", ret);
+                ESP_LOGE(TAG, "Failed to enable ADC, ret=0x%x", (unsigned)ret);
                 goto open_cleanup;
             }
             adc_enabled = true;
@@ -404,7 +404,7 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
         if (dev->output_opened && codec->dac_if && codec->dac_if->ops.enable) {
             ret = codec->dac_if->ops.enable(codec, true);
             if (ret != ESP_CODEC_DEV_OK) {
-                ESP_LOGE(TAG, "Failed to enable DAC, ret=0x%x", ret);
+                ESP_LOGE(TAG, "Failed to enable DAC, ret=0x%x", (unsigned)ret);
                 goto open_cleanup;
             }
             dac_enabled = true;
@@ -413,7 +413,7 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
     codec_dev_layout_commit_open_map(dev, &layout);
     int vol_ret = codec_dev_apply_vol_mute(dev);
     if (vol_ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGW(TAG, "Failed to apply initial volume or mute, ret=0x%x", vol_ret);
+        ESP_LOGW(TAG, "Failed to apply initial volume or mute, ret=0x%x", (unsigned)vol_ret);
     }
     dev->fs = verified_fs;
     if (dev->cur_map.value == 0 && data_if->get_mode) {
@@ -453,7 +453,7 @@ open_cleanup:
     dev->output_opened = false;
     dev->set_map.value = 0;
     dev->cur_map.value = 0;
-    ESP_LOGE(TAG, "Failed to open codec device, ret=0x%x", ret);
+    ESP_LOGE(TAG, "Failed to open codec device, ret=0x%x", (unsigned)ret);
     return ret;
 }
 
@@ -467,7 +467,7 @@ int esp_codec_dev_get_caps(esp_codec_dev_handle_t handle, esp_codec_dev_capabili
     if (dev->codec_if && dev->codec_if->hw_base.get_caps) {
         int ret = dev->codec_if->hw_base.get_caps(&dev->codec_if->hw_base, dev->dev_caps, caps, count);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to get codec capabilities, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to get codec capabilities, ret=0x%x", (unsigned)ret);
         }
         return ret;
     }
@@ -508,9 +508,7 @@ int esp_codec_dev_set_data_layout(esp_codec_dev_handle_t handle, const esp_codec
             return ESP_CODEC_DEV_NOT_SUPPORT;
         }
     }
-    ESP_LOGI(TAG, "[%s] Change data layout from 0x%lX to 0x%lX, ch_num=%d, ch_mask=0x%x, mode=%s",
-             dir_str, (unsigned long)cur_map.value, (unsigned long)map->value,
-             ch_num, ch_mask, codec_dev_i2s_mode_name(cur_mode));
+    ESP_LOGI(TAG, "[%s] Change data layout from 0x%lX to 0x%lX, ch_num=%d, ch_mask=0x%x, mode=%s", dir_str, (unsigned long)cur_map.value, (unsigned long)map->value, ch_num, (unsigned)ch_mask, codec_dev_i2s_mode_name(cur_mode));
     if (map->value == cur_map.value) {
         dev->set_map = *map;
         ESP_LOGI(TAG, "[%s] Data layout is already 0x%lX", dir_str, (unsigned long)cur_map.value);
@@ -532,16 +530,14 @@ int esp_codec_dev_set_data_layout(esp_codec_dev_handle_t handle, const esp_codec
                    degrading to software conversion. */
                 hw_ret = codec_dev_layout_reconfigure_hw(dev, map, &hw_fs);
                 if (hw_ret != ESP_CODEC_DEV_OK) {
-                    ESP_LOGE(TAG, "[%s] Failed to reconfigure hardware for layout 0x%lX, ret=0x%x",
-                             dir_str, (unsigned long)map->value, hw_ret);
+                    ESP_LOGE(TAG, "[%s] Failed to reconfigure hardware for layout 0x%lX, ret=0x%x", dir_str, (unsigned long)map->value, (unsigned)hw_ret);
                     return hw_ret;
                 }
                 ESP_LOGI(TAG, "[%s] Applied requested layout by reconfiguring hardware, current map=0x%lX",
                          dir_str, (unsigned long)dev->cur_map.value);
                 return ESP_CODEC_DEV_OK;
             }
-            ESP_LOGI(TAG, "[%s] Hardware cannot express the requested layout, use software layout conversion instead, ret=0x%x, current map=0x%lX, requested map=0x%lX",
-                     dir_str, hw_ret, (unsigned long)cur_map.value, (unsigned long)map->value);
+            ESP_LOGI(TAG, "[%s] Hardware cannot express the requested layout, use software layout conversion instead, ret=0x%x, current map=0x%lX, requested map=0x%lX", dir_str, (unsigned)hw_ret, (unsigned long)cur_map.value, (unsigned long)map->value);
         }
     }
 
@@ -599,7 +595,7 @@ int esp_codec_dev_get_data_layout(esp_codec_dev_handle_t handle, esp_codec_dev_c
                 dev->cur_map = *map;
                 return ESP_CODEC_DEV_OK;
             }
-            ESP_LOGE(TAG, "Failed to derive live bus layout, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to derive live bus layout, ret=0x%x", (unsigned)ret);
             return ret;
         }
         if (codec_dev_layout_get_app_map(dev, map) == ESP_CODEC_DEV_OK) {
@@ -607,7 +603,7 @@ int esp_codec_dev_get_data_layout(esp_codec_dev_handle_t handle, esp_codec_dev_c
         }
         int ret = codec_dev_layout_resolve_map_from_fs(dev, &dev->fs, cur_mode, map);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to resolve data layout from sample format, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to resolve data layout from sample format, ret=0x%x", (unsigned)ret);
             return ret;
         }
         return ESP_CODEC_DEV_OK;
@@ -621,7 +617,7 @@ int esp_codec_dev_get_data_layout(esp_codec_dev_handle_t handle, esp_codec_dev_c
     esp_codec_dev_sample_info_t fs = {0};
     int ret = dev->data_if->get_fmt(dev->data_if, dev->dev_caps, &fs);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to get data interface format, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to get data interface format, ret=0x%x", (unsigned)ret);
         return ret;
     }
     esp_codec_dev_i2s_mode_t in_mode, out_mode;
@@ -636,7 +632,7 @@ int esp_codec_dev_get_data_layout(esp_codec_dev_handle_t handle, esp_codec_dev_c
     }
     ret = codec_dev_layout_resolve_map_from_fs(dev, &fs, cur_mode, map);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve data layout from sample format, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve data layout from sample format, ret=0x%x", (unsigned)ret);
         return ret;
     }
     return ESP_CODEC_DEV_OK;
@@ -655,18 +651,18 @@ int esp_codec_dev_set_data_layout_label(esp_codec_dev_handle_t handle, const cha
     }
     const char *adc_label = NULL;
     if (dev->codec_if == NULL) {
-        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", ESP_CODEC_DEV_NOT_SUPPORT);
+        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", (unsigned)ESP_CODEC_DEV_NOT_SUPPORT);
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     int ret = audio_hw_get_adc_label(&dev->codec_if->hw_base, &adc_label);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", (unsigned)ret);
         return ret;
     }
     esp_codec_dev_channel_map_t map = {0};
     ret = codec_dev_map_from_labels(adc_label, label, &map);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to convert label to data layout map, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to convert label to data layout map, ret=0x%x", (unsigned)ret);
         return ret;
     }
     return esp_codec_dev_set_data_layout(handle, &map);
@@ -685,23 +681,23 @@ int esp_codec_dev_get_data_layout_label(esp_codec_dev_handle_t handle, char *lab
     }
     const char *adc_label = NULL;
     if (dev->codec_if == NULL) {
-        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", ESP_CODEC_DEV_NOT_SUPPORT);
+        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", (unsigned)ESP_CODEC_DEV_NOT_SUPPORT);
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     int ret = audio_hw_get_adc_label(&dev->codec_if->hw_base, &adc_label);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to get ADC label, ret=0x%x", (unsigned)ret);
         return ret;
     }
     esp_codec_dev_channel_map_t map = {0};
     ret = esp_codec_dev_get_data_layout(handle, &map);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to get data layout, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to get data layout, ret=0x%x", (unsigned)ret);
         return ret;
     }
     ret = codec_dev_map_to_labels(adc_label, &map, label, label_size);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to convert data layout map to label, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to convert data layout map to label, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -762,7 +758,7 @@ int esp_codec_dev_mirror_cfg(esp_codec_dev_handle_t handle, int size)
     }
     int ret = codec_dev_mirror_init(size, &dev->mirror);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to initialize mirror buffer, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to initialize mirror buffer, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -789,7 +785,7 @@ int esp_codec_dev_mirror_read(esp_codec_dev_handle_t handle,
     }
     int ret = codec_dev_mirror_read(dev->mirror, buffer, size, timeout_ms, bytes_read);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to read mirror data, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to read mirror data, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -845,7 +841,7 @@ int esp_codec_dev_set_out_vol(esp_codec_dev_handle_t handle, int volume)
         if (ret == ESP_CODEC_DEV_OK) {
             dev->volume = volume;
         } else {
-            ESP_LOGE(TAG, "Failed to set output volume, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set output volume, ret=0x%x", (unsigned)ret);
         }
         return ret;
     }
@@ -890,7 +886,7 @@ int esp_codec_dev_set_vol_handler(esp_codec_dev_handle_t handle, const audio_cod
         float db_value = (dev->muted && _uses_sw_mute(dev)) ? -100.0f : _get_vol_db(&dev->vol_curve, dev->volume);
         ret = vol_handler->set_vol(vol_handler, db_value);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to set volume on new handler, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set volume on new handler, ret=0x%x", (unsigned)ret);
             return ret;
         }
     }
@@ -942,7 +938,7 @@ int esp_codec_dev_set_out_mute(esp_codec_dev_handle_t handle, bool mute)
         if (ret == ESP_CODEC_DEV_OK) {
             dev->muted = mute;
         } else {
-            ESP_LOGE(TAG, "Failed to set output mute, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set output mute, ret=0x%x", (unsigned)ret);
         }
         return ret;
     }
@@ -993,7 +989,7 @@ int esp_codec_dev_set_in_gain(esp_codec_dev_handle_t handle, float db)
                 dev->mic_ch_gain[i] = db;
             }
         } else {
-            ESP_LOGE(TAG, "Failed to set input gain, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set input gain, ret=0x%x", (unsigned)ret);
         }
         return ret;
     }
@@ -1022,7 +1018,7 @@ int esp_codec_dev_set_in_channel_gain(esp_codec_dev_handle_t handle, uint16_t ch
                 }
             }
         } else {
-            ESP_LOGE(TAG, "Failed to set input channel gain, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set input channel gain, ret=0x%x", (unsigned)ret);
         }
         return ret;
     }
@@ -1062,7 +1058,7 @@ int esp_codec_dev_set_in_mute(esp_codec_dev_handle_t handle, bool mute)
         if (ret == ESP_CODEC_DEV_OK) {
             dev->mic_muted = mute;
         } else {
-            ESP_LOGE(TAG, "Failed to set input mute, ret=0x%x", ret);
+            ESP_LOGE(TAG, "Failed to set input mute, ret=0x%x", (unsigned)ret);
         }
         return ret;
     }
@@ -1106,7 +1102,7 @@ int esp_codec_dev_read_reg(esp_codec_dev_handle_t handle, int reg, int *val)
     if (dev->codec_if && dev->codec_if->hw_base.get_reg) {
         int ret = dev->codec_if->hw_base.get_reg(&dev->codec_if->hw_base, reg, val);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to read register 0x%x, ret=0x%x", reg, ret);
+            ESP_LOGE(TAG, "Failed to read register 0x%x, ret=0x%x", (unsigned)reg, (unsigned)ret);
         }
         return ret;
     }
@@ -1124,7 +1120,7 @@ int esp_codec_dev_write_reg(esp_codec_dev_handle_t handle, int reg, int val)
     if (dev->codec_if && dev->codec_if->hw_base.set_reg) {
         int ret = dev->codec_if->hw_base.set_reg(&dev->codec_if->hw_base, reg, val);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGE(TAG, "Failed to write register 0x%x, ret=0x%x", reg, ret);
+            ESP_LOGE(TAG, "Failed to write register 0x%x, ret=0x%x", (unsigned)reg, (unsigned)ret);
         }
         return ret;
     }
@@ -1213,7 +1209,7 @@ cleanup:
         }
     }
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Close codec device failed, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Close codec device failed, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -1224,7 +1220,7 @@ void esp_codec_dev_delete(esp_codec_dev_handle_t handle)
     if (dev) {
         int ret = esp_codec_dev_close(handle);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGW(TAG, "Close before delete failed, ret=0x%x", ret);
+            ESP_LOGW(TAG, "Close before delete failed, ret=0x%x", (unsigned)ret);
         }
         if (dev->vol_curve.vol_map) {
             free(dev->vol_curve.vol_map);

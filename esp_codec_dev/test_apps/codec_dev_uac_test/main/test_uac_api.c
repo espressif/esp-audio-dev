@@ -113,12 +113,11 @@ static void test_uac_event_cb(const esp_codec_dev_uac_event_info_t *info, void *
     if (esp_codec_dev_uac_get_num(&num) != ESP_CODEC_DEV_OK) {
         return;
     }
-    ESP_LOGI(TAG, "UAC connected device count: %u", num);
+    ESP_LOGI(TAG, "UAC connected device count: %u", (unsigned)num);
     for (uint8_t i = 0; i < num; i++) {
         esp_codec_dev_uac_info_t dev_info = {0};
         if (esp_codec_dev_uac_get_info(i, &dev_info) == ESP_CODEC_DEV_OK) {
-            ESP_LOGI(TAG, "  [%u] addr=%u, dev_type=%s",
-                     i, dev_info.addr, test_uac_dev_type_str(dev_info.dev_type));
+            ESP_LOGI(TAG, "  [%u] addr=%u, dev_type=%s", (unsigned)i, dev_info.addr, test_uac_dev_type_str(dev_info.dev_type));
         }
     }
 }
@@ -391,7 +390,7 @@ static bool try_common_uac_formats(esp_codec_dev_type_t dev_type)
         },
     };
 
-    for (int i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
+    for (int i = 0; i < (int)(sizeof(formats) / sizeof(formats[0])); i++) {
         if (try_open_uac_dev(dev_type, &formats[i]) == ESP_CODEC_DEV_OK) {
             return true;
         }
@@ -404,12 +403,12 @@ static void log_uac_caps(const esp_codec_dev_capability_t *caps, int count)
     for (int i = 0; i < count; i++) {
         if (caps[i].mode == ESP_CODEC_DEV_CAPS_MODE_FIXED) {
             ESP_LOGI(TAG, "cap[%d] type=%d fixed: %lu Hz %u-bit %u ch",
-                     i, caps[i].dev_type, caps[i].fixed.sample_rate,
-                     caps[i].fixed.bits_per_sample, caps[i].fixed.channel);
+                     i, (int)caps[i].dev_type, (unsigned long)caps[i].fixed.sample_rate,
+                     (unsigned)caps[i].fixed.bits_per_sample, (unsigned)caps[i].fixed.channel);
         } else {
             ESP_LOGI(TAG, "cap[%d] type=%d flexible: max_ch=%u bits=%u rates=%u",
-                     i, caps[i].dev_type, caps[i].flexible.max_channels,
-                     caps[i].flexible.bits_num, caps[i].flexible.sample_rate_num);
+                     i, (int)caps[i].dev_type, (unsigned)caps[i].flexible.max_channels,
+                     (unsigned)caps[i].flexible.bits_num, (unsigned)caps[i].flexible.sample_rate_num);
         }
     }
 }

@@ -264,12 +264,12 @@ static int es8389_apply_mic_pga_gain(audio_codec_es8389_t *codec, uint16_t chann
     int ret = 0;
     if (channel_mask & ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0)) {
         uint8_t regv = es8389_pga_gain_byte(gain_db, ES8389_ADCL_InputSel, 0);
-        ESP_LOGD(TAG, "Mic L PGA: mask=0x%x db=%d enum=%d reg=0x%02x", channel_mask, (int)db, (int)gain_db, (unsigned)regv);
+        ESP_LOGD(TAG, "Mic L PGA: mask=0x%x db=%d enum=%d reg=0x%02x", (unsigned)channel_mask, (int)db, (int)gain_db, (unsigned)regv);
         ret |= es8389_write_reg(codec, ES8389_PGA1_GAIN_CONTROL_REG0x72, regv);
     }
     if (channel_mask & ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)) {
         uint8_t regv = es8389_pga_gain_byte(gain_db, ES8389_ADCR_InputSel, 0);
-        ESP_LOGD(TAG, "Mic R PGA: mask=0x%x db=%d enum=%d reg=0x%02x", channel_mask, (int)db, (int)gain_db, (unsigned)regv);
+        ESP_LOGD(TAG, "Mic R PGA: mask=0x%x db=%d enum=%d reg=0x%02x", (unsigned)channel_mask, (int)db, (int)gain_db, (unsigned)regv);
         ret |= es8389_write_reg(codec, ES8389_PGA1_GAIN_CONTROL_REG0x73, regv);
     }
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
@@ -380,7 +380,7 @@ static int es8389_set_bits_per_sample(audio_codec_es8389_t *codec, int bits)
 
 static int get_coeff(uint32_t mclk, uint32_t rate)
 {
-    for (int i = 0; i < (sizeof(coeff_div) / sizeof(coeff_div[0])); i++) {
+    for (int i = 0; i < (int)(sizeof(coeff_div) / sizeof(coeff_div[0])); i++) {
         if (coeff_div[i].Ratio == rate && coeff_div[i].MCLK == mclk) {
             return i;
         }
@@ -492,7 +492,7 @@ static int es8389_dac_set_vol(const audio_codec_if_t *h, int ch_mask, float db_v
 
     db_value -= codec->hw_gain;
     int reg = esp_codec_dev_vol_calc_reg(&vol_range, db_value);
-    ESP_LOGD(TAG, "Set volume reg:%x db:%d", reg, (int)db_value);
+    ESP_LOGD(TAG, "Set volume reg:%x db:%d", (unsigned)reg, (int)db_value);
     if (ch_mask == 0 || (ch_mask & ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0))) {
         ret |= es8389_write_reg(codec, ES8389_DAC_CONTROL_REG0x46, (uint8_t)reg);
     }

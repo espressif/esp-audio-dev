@@ -127,7 +127,7 @@ static int tas5805m_set_mute_fade(audio_codec_tas5805m_t *codec, int value)
     }
     fade_reg |= (fade_reg << 4);
     ret |= tas5805m_write_reg(codec, MUTE_TIME_REG_ADDR, fade_reg);
-    ESP_LOGD(TAG, "Set mute fade, value:%d, reg:0x%x", value, fade_reg);
+    ESP_LOGD(TAG, "Set mute fade, value:%d, reg:0x%x", value, (unsigned)fade_reg);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
@@ -234,7 +234,7 @@ static int tas5805m_set_volume(const audio_codec_if_t *h, int ch_mask, float db_
     }
     db_value -= codec->hw_gain;
     int volume = esp_codec_dev_vol_calc_reg(&vol_range, db_value);
-    ESP_LOGD(TAG, "Set volume reg:%x db:%f", volume, db_value);
+    ESP_LOGD(TAG, "Set volume reg:%x db:%f", (unsigned)volume, db_value);
     int ret = tas5805m_write_reg(codec, MASTER_VOL_REG_ADDR, volume);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }

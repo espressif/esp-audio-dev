@@ -222,11 +222,12 @@ static int es8311_write_reg(audio_codec_es8311_t *codec, int reg, int value)
     int regv = 0;
     ret = ctrl_if->read_reg(ctrl_if, reg, 1, &regv, 1);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Write verify failed: read failed, reg=0x%02x, write=%d", reg, value);
+        ESP_LOGE(TAG, "Write verify failed: read failed, reg=0x%02x, write=%d", (unsigned)reg, value);
         return ESP_CODEC_DEV_READ_FAIL;
     }
     if ((uint8_t)regv != (uint8_t)value) {
-        ESP_LOGE(TAG, "Write verify failed: reg=0x%02x, expect=0x%02x, actual=0x%02x", reg, value & 0xFF, regv & 0xFF);
+        ESP_LOGE(TAG, "Write verify failed: reg=0x%02x, expect=0x%02x, actual=0x%02x",
+                 (unsigned)reg, (unsigned)(value & 0xFF), (unsigned)(regv & 0xFF));
         return ESP_CODEC_DEV_WRITE_FAIL;
     }
     return ESP_CODEC_DEV_OK;
@@ -317,7 +318,7 @@ static int es8311_set_bits_per_sample(audio_codec_es8311_t *codec, int bits)
 
 static int get_coeff(uint32_t mclk, uint32_t rate)
 {
-    for (int i = 0; i < (sizeof(coeff_div) / sizeof(coeff_div[0])); i++) {
+    for (int i = 0; i < (int)(sizeof(coeff_div) / sizeof(coeff_div[0])); i++) {
         if (coeff_div[i].rate == rate && coeff_div[i].mclk == mclk) {
             return i;
         }
@@ -438,7 +439,7 @@ static int es8311_dac_set_vol(const audio_codec_if_t *h, int ch_mask, float db_v
     }
     db_value -= codec->hw_gain;
     int reg = esp_codec_dev_vol_calc_reg(&vol_range, db_value);
-    ESP_LOGD(TAG, "Set volume reg:%x db:%d", reg, (int)db_value);
+    ESP_LOGD(TAG, "Set volume reg:%x db:%d", (unsigned)reg, (int)db_value);
     int ret = es8311_write_reg(codec, ES8311_DAC_REG32, (uint8_t)reg);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
@@ -785,12 +786,12 @@ static int es8311_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t *
          * 256 kHz, below the chip minimum of 512 kHz. */
         if (get_coeff(sysclk_hz, fs->sample_rate) < 0) {
             if (get_coeff(fallback_hz, fs->sample_rate) < 0) {
-                ESP_LOGE(TAG, "Set codec clock failed: No coefficient for %d Hz with bus clock %luHz or fallback %luHz",
-                         fs->sample_rate, (unsigned long)sysclk_hz, (unsigned long)fallback_hz);
+                ESP_LOGE(TAG, "Set codec clock failed: No coefficient for %lu Hz with bus clock %luHz or fallback %luHz",
+                         (unsigned long)fs->sample_rate, (unsigned long)sysclk_hz, (unsigned long)fallback_hz);
                 return ESP_CODEC_DEV_NOT_SUPPORT;
             }
-            ESP_LOGW(TAG, "Set codec clock: Bus clock %luHz at %d Hz has no coefficient, using %luHz",
-                     (unsigned long)sysclk_hz, fs->sample_rate, (unsigned long)fallback_hz);
+            ESP_LOGW(TAG, "Set codec clock: Bus clock %luHz at %lu Hz has no coefficient, using %luHz",
+                     (unsigned long)sysclk_hz, (unsigned long)fs->sample_rate, (unsigned long)fallback_hz);
             sysclk_hz = fallback_hz;
         }
     } else {

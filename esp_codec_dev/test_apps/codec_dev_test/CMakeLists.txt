@@ -5,6 +5,7 @@ if(EXISTS "$ENV{IDF_PATH}/tools/unit-test-app/components")
 endif()
 
 set(COMPONENTS main)
+set(ESP_CODEC_DEV_STRICT_WARNINGS ON)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(codec_dev_test)

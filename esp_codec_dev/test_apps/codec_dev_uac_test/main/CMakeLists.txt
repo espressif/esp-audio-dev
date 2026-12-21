@@ -23,4 +23,5 @@ target_link_options(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=uac_host_device_set_mute"
 )
 
-target_compile_options(${COMPONENT_LIB} PRIVATE -Werror=unused-but-set-variable)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/strict_warnings.cmake)
+esp_codec_dev_strict_warnings(${COMPONENT_LIB})

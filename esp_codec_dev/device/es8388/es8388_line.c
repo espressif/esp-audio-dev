@@ -13,12 +13,12 @@
 
 static const char *TAG = "ES8388_LINE";
 
-#define ES8388_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES8388_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static int es8388_line_mode_init(const audio_hw_base_t *hw_base)
@@ -71,7 +71,7 @@ static int es8388_line_out_mode(const audio_hw_base_t *hw_base, bool enable)
         reg |= 0x40;
     }
     ES8388_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8388_DACCONTROL17, reg), "Set left mixer");
-    ESP_LOGD(TAG, "Reg(%d): 0x%x", ES8388_DACCONTROL17, reg);
+    ESP_LOGD(TAG, "Reg(%d): 0x%x", ES8388_DACCONTROL17, (unsigned)reg);
 
     // Get right mixer status
     ES8388_RETURN_ON_ERROR(audio_hw_get_reg(hw_base, ES8388_DACCONTROL20, &reg), "Get right mixer");

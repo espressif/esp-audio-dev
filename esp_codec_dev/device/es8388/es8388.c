@@ -229,7 +229,7 @@ static void es8388_pa_power(audio_codec_es8388_t *codec, es_pa_setting_t pa_sett
     if (pa_setting & ES_PA_DISABLE) {
         gpio_if->set(pa_pin, active_low ? true : false);
     }
-    ESP_LOGD(TAG, "Pa power status is %d", pa_setting);
+    ESP_LOGD(TAG, "Pa power status is %d", (int)pa_setting);
 }
 
 static inline void es8388_apply_cfg(audio_codec_es8388_t *codec, const es8388_codec_cfg_t *codec_cfg)
@@ -424,7 +424,7 @@ static int es8388_set_vol(const audio_codec_if_t *h, int ch_mask, float db_value
     if (ch_mask & ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1)) {
         res |= es8388_write_reg(codec, ES8388_DACCONTROL5, volume);
     }
-    ESP_LOGD(TAG, "Set volume reg:%x db:%f", volume, db_value);
+    ESP_LOGD(TAG, "Set volume reg:%x db:%f", (unsigned)volume, db_value);
     return res ? ESP_CODEC_DEV_WRITE_FAIL : ESP_CODEC_DEV_OK;
 }
 

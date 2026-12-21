@@ -273,11 +273,11 @@ static adc_digi_convert_mode_t adc_calc_conv_mode(const adc_digi_pattern_config_
 static esp_err_t adc_apply_patterns(adc_data_t *adc_data, const uint8_t *pattern_idx, uint8_t pattern_num, uint32_t sample_rate_hz)
 {
     ESP_RETURN_ON_FALSE(pattern_num > 0, ESP_ERR_INVALID_ARG, TAG, "Pattern number should be > 0");
-    ESP_RETURN_ON_FALSE(sample_rate_hz >= (CODEC_ADC_SAMPLE_FREQ_THRES_LOW + pattern_num - 1) / pattern_num,
+    ESP_RETURN_ON_FALSE(sample_rate_hz >= (uint32_t)((CODEC_ADC_SAMPLE_FREQ_THRES_LOW + pattern_num - 1) / pattern_num),
                         ESP_ERR_INVALID_ARG, TAG,
                         "Sample rate should be >= %lu", (unsigned long)((CODEC_ADC_SAMPLE_FREQ_THRES_LOW + pattern_num - 1) / pattern_num));
-    ESP_RETURN_ON_FALSE(sample_rate_hz <= (CODEC_ADC_SAMPLE_FREQ_THRES_HIGH / pattern_num), ESP_ERR_INVALID_ARG, TAG,
-                        "Sample rate out of range: %lu * %u", (unsigned long)sample_rate_hz, pattern_num);
+    ESP_RETURN_ON_FALSE(sample_rate_hz <= (uint32_t)(CODEC_ADC_SAMPLE_FREQ_THRES_HIGH / pattern_num), ESP_ERR_INVALID_ARG, TAG,
+                        "Sample rate out of range: %lu * %u", (unsigned long)sample_rate_hz, (unsigned)pattern_num);
 
     /* Build a temporary hardware pattern list from selected base indices. */
     adc_digi_pattern_config_t adc_pattern[SOC_ADC_PATT_LEN_MAX] = {0};

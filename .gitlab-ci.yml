@@ -1,3 +1,13 @@
+# A new commit cancels interruptible jobs from the previous pipeline on the
+# same ref. The default "conservative" mode stops canceling the whole pipeline
+# after any interruptible:false job starts, and that is the default for jobs.
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+
+default:
+  interruptible: true
+
 include:
   - '.gitlab/ci/common.yml'
   - '.gitlab/ci/rules.yml'
@@ -19,6 +29,7 @@ push_to_github:
   stage: deploy
   extends:
     - .rules:build:push-to-github
+  interruptible: false
   when: on_success
   image: $CI_DOCKER_REGISTRY/esp32-ci-env
   variables:
@@ -66,5 +77,23 @@ trigger_adf_regression:
     UPSTREAM_BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
   trigger:
     project: adf/esp-adf-internal
+    branch: ci/regression
+    strategy: depend
+
+trigger_bmgr_regression:
+  stage: build
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      when: manual
+      allow_failure: true
+  inherit:
+    variables: false
+  variables:
+    UPSTREAM_COMPONENT: "esp_codec_dev"
+    UPSTREAM_PROJECT_PATH: "$CI_PROJECT_PATH"
+    UPSTREAM_SHA: "$CI_COMMIT_SHA"
+    UPSTREAM_BASE_SHA: "$CI_MERGE_REQUEST_DIFF_BASE_SHA"
+  trigger:
+    project: adf/esp-board-manager
     branch: ci/regression
     strategy: depend

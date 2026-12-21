@@ -438,7 +438,7 @@ static void driver_event_cb(uint8_t addr, uint8_t iface_num, const uac_host_driv
     }
     if (slot < 0) {
         unlock_ctx();
-        ESP_LOGW(TAG, "No free slot for UAC device addr %u (max %d)", addr, s_uac.max_devices);
+        ESP_LOGW(TAG, "No free slot for UAC device addr %u (max %d)", (unsigned)addr, s_uac.max_devices);
         return;
     }
     uac_device_t *dev = &s_uac.devices[slot];
@@ -448,8 +448,7 @@ static void driver_event_cb(uint8_t addr, uint8_t iface_num, const uac_host_driv
     bool notify = update_role_connected_locked(dev, role, addr, iface_num, true,
                                                &out_event, &out_addr, &out_dev_type);
     unlock_ctx();
-    ESP_LOGI(TAG, "UAC %s connected, addr %u iface %u (slot %d)",
-             role == UAC_ROLE_RX ? "RX" : "TX", addr, iface_num, slot);
+    ESP_LOGI(TAG, "UAC %s connected, addr %u iface %u (slot %d)", role == UAC_ROLE_RX ? "RX" : "TX", (unsigned)addr, (unsigned)iface_num, slot);
     if (notify) {
         dispatch_uac_event(out_event, out_addr, out_dev_type);
     }
@@ -954,7 +953,7 @@ static esp_err_t open_and_start(uac_binding_t *b, uint8_t addr, codec_uac_role_t
     }
     unlock_ctx();
     ESP_LOGI(TAG, "UAC %s started, addr %u, %u Hz, %u-bit, %u ch, %lu B/s",
-             role == UAC_ROLE_RX ? "RX" : "TX", snapshot.addr,
+             role == UAC_ROLE_RX ? "RX" : "TX", (unsigned)snapshot.addr,
              (unsigned)req_fs->sample_rate,
              (unsigned)snapshot.selected_alt.bit_resolution,
              (unsigned)snapshot.selected_alt.channels,

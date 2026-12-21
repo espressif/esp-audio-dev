@@ -366,7 +366,7 @@ static int chip_apply_adc_vol(audio_codec_chip_t *codec, int ch_mask, float db)
     } else if (regv > 0xFF) {
         regv = 0xFF;
     }
-    ESP_LOGD(TAG, "Codec ADC volume set: ch_mask=0x%x db_before=%.2f reg=0x%X", ch_mask, db_before, regv);
+    ESP_LOGD(TAG, "Codec ADC volume set: ch_mask=0x%x db_before=%.2f reg=0x%X", (unsigned)ch_mask, db_before, (unsigned)regv);
     int ret = chip_write_reg(codec, CODEC_TEMPLATE_REG_ADC_VOLUME, regv);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
@@ -385,8 +385,7 @@ static int chip_apply_dac_vol(audio_codec_chip_t *codec, int ch_mask, float db)
     float db_before = db;
     db -= codec->hw_gain;
     int regv = esp_codec_dev_vol_calc_reg(&vol_range, db);
-    ESP_LOGD(TAG, "Codec DAC volume set: ch_mask=0x%x db_before=%.2f hw_gain=%.2f db_after=%.2f reg=0x%X",
-             ch_mask, db_before, codec->hw_gain, db, regv);
+    ESP_LOGD(TAG, "Codec DAC volume set: ch_mask=0x%x db_before=%.2f hw_gain=%.2f db_after=%.2f reg=0x%X", (unsigned)ch_mask, db_before, codec->hw_gain, db, (unsigned)regv);
     int ret = chip_write_reg(codec, CODEC_TEMPLATE_REG_DAC_VOLUME, regv);
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }

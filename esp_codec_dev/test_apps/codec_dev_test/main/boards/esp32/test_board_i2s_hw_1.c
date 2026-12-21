@@ -322,8 +322,8 @@ static void test_codec_dev_using_esp32_lyrat_mini_es7243e_mono(void)
                 .channel_mask = BIT(0),
                 .mclk_multiple = 384,
             };
-            ESP_LOGI("TEST_BOARD_HW1", "Mono loopback start: sample_rate=%d, bits=%d",
-                     fs.sample_rate, fs.bits_per_sample);
+            ESP_LOGI("TEST_BOARD_HW1", "Mono loopback start: sample_rate=%lu, bits=%d",
+                     (unsigned long)fs.sample_rate, fs.bits_per_sample);
 
             fs.channel_mask = BIT(0);
             open_codec_dev(ctx.play_dev, &fs);

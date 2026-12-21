@@ -111,7 +111,7 @@ static int codec_dev_bus_validate_request(const codec_dev_i2s_request_t *request
     if (request->mode == ESP_CODEC_DEV_I2S_MODE_STD_PHILIPS) {
         if (request->sample_info.channel <= 2) {
             if ((app_slot_mask & ~codec_dev_bus_make_low_mask(CODEC_DEV_I2S_STD_TOTAL_SLOT)) != 0) {
-                ESP_LOGE(TAG, "Validate request failed: STD slot mask 0x%04x is invalid", app_slot_mask);
+                ESP_LOGE(TAG, "Validate request failed: STD slot mask 0x%04x is invalid", (unsigned)app_slot_mask);
                 return ESP_CODEC_DEV_INVALID_ARG;
             }
         } else if (app_slot_mask != codec_dev_bus_make_low_mask(request->sample_info.channel)) {
@@ -124,8 +124,7 @@ static int codec_dev_bus_validate_request(const codec_dev_i2s_request_t *request
             return ESP_CODEC_DEV_NOT_SUPPORT;
         }
     } else if ((app_slot_mask & ~codec_dev_bus_make_low_mask(request->sample_info.channel)) != 0) {
-        ESP_LOGE(TAG, "Validate request failed: TDM slot mask 0x%04x exceeds channel count %u",
-                 app_slot_mask, request->sample_info.channel);
+        ESP_LOGE(TAG, "Validate request failed: TDM slot mask 0x%04x exceeds channel count %u", (unsigned)app_slot_mask, request->sample_info.channel);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     if (request->map_query != NULL && request->map_query->resolve_cb == NULL) {
@@ -180,12 +179,12 @@ static int codec_dev_bus_query_mapping(const codec_dev_i2s_request_t *request,
     }
     int ret = request->map_query->resolve_cb(request->map_query->ctx, request->dev_type, total_slot, mapping);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGD(TAG, "Query mapping: callback failed for %u slots, ret=%d", total_slot, ret);
+        ESP_LOGD(TAG, "Query mapping: callback failed for %u slots, ret=%d", (unsigned)total_slot, ret);
         return ret;
     }
     if (codec_dev_map_validate_device(mapping) != ESP_CODEC_DEV_OK ||
         codec_dev_map_count(mapping) != total_slot) {
-        ESP_LOGE(TAG, "Query mapping failed: callback returned an invalid %u-slot map", total_slot);
+        ESP_LOGE(TAG, "Query mapping failed: callback returned an invalid %u-slot map", (unsigned)total_slot);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     return ESP_CODEC_DEV_OK;
@@ -224,12 +223,12 @@ static int codec_dev_bus_generate_std_candidates(const codec_dev_i2s_request_t *
     // accepts, otherwise the frame silently transfers only part of every slot.
     if (request->sample_info.channel > CODEC_DEV_I2S_STD_TOTAL_SLOT) {
         if ((min_frame_bits % CODEC_DEV_I2S_STD_TOTAL_SLOT) != 0) {
-            ESP_LOGW(TAG, "Generate STD candidates: frame width %u cannot use two slots", min_frame_bits);
+            ESP_LOGW(TAG, "Generate STD candidates: frame width %u cannot use two slots", (unsigned)min_frame_bits);
             return ESP_CODEC_DEV_NOT_SUPPORT;
         }
         data_bit = (uint8_t)(min_frame_bits / CODEC_DEV_I2S_STD_TOTAL_SLOT);
         if (codec_dev_i2s_is_legal_slot_bit(data_bit) == false) {
-            ESP_LOGW(TAG, "Generate STD candidates: packed data width %u is unsupported", data_bit);
+            ESP_LOGW(TAG, "Generate STD candidates: packed data width %u is unsupported", (unsigned)data_bit);
             return ESP_CODEC_DEV_NOT_SUPPORT;
         }
     }
@@ -283,7 +282,7 @@ static int codec_dev_bus_generate_mapping_aware_tdm_candidates(const codec_dev_i
         esp_codec_dev_channel_map_t candidate_device = {0};
         ret = codec_dev_bus_query_mapping(request, total_slot, &candidate_device);
         if (ret == ESP_CODEC_DEV_NOT_SUPPORT) {
-            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=query", total_slot);
+            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=query", (unsigned)total_slot);
             continue;
         }
         if (ret != ESP_CODEC_DEV_OK) {
@@ -292,13 +291,13 @@ static int codec_dev_bus_generate_mapping_aware_tdm_candidates(const codec_dev_i
         }
         uint8_t logical_channel_count = (uint8_t)codec_dev_map_count(&candidate_device);
         if ((channel_mask & ~codec_dev_bus_make_low_mask(logical_channel_count)) != 0) {
-            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=logical-mask", total_slot);
+            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=logical-mask", (unsigned)total_slot);
             continue;
         }
         uint16_t candidate_slot_mask = 0;
         ret = codec_dev_map_memory_to_slots(&candidate_device, &memory_map, &candidate_slot_mask);
         if (ret == ESP_CODEC_DEV_NOT_SUPPORT) {
-            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=slot-mask", total_slot);
+            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=slot-mask", (unsigned)total_slot);
             continue;
         }
         if (ret != ESP_CODEC_DEV_OK) {
@@ -308,7 +307,7 @@ static int codec_dev_bus_generate_mapping_aware_tdm_candidates(const codec_dev_i
         esp_codec_dev_channel_map_t verify_memory = {0};
         ret = codec_dev_map_slots_to_memory(&candidate_device, candidate_slot_mask, &verify_memory);
         if (ret == ESP_CODEC_DEV_NOT_SUPPORT) {
-            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=verify", total_slot);
+            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=verify", (unsigned)total_slot);
             continue;
         }
         if (ret != ESP_CODEC_DEV_OK) {
@@ -316,7 +315,7 @@ static int codec_dev_bus_generate_mapping_aware_tdm_candidates(const codec_dev_i
             return ret;
         }
         if (verify_memory.value != memory_map.value) {
-            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=mask-roundtrip", total_slot);
+            ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=mask-roundtrip", (unsigned)total_slot);
             continue;
         }
         codec_dev_i2s_candidate_t candidate = {0};

@@ -63,7 +63,7 @@ static inline void _show_channel_info(i2s_chan_handle_t channel)
     ESP_LOGI(TAG,
              "I2S channel info: port=%d role=%s dir=%s mode=%s enabled=%d "
              "sclk=%" PRIu32 "Hz mclk=%" PRIu32 "Hz bclk=%" PRIu32 "Hz dma=%" PRIu32 "B",
-             info.id, info.role == I2S_ROLE_MASTER ? "MASTER" : "SLAVE",
+             (int)info.id, info.role == I2S_ROLE_MASTER ? "MASTER" : "SLAVE",
              info.dir == I2S_DIR_TX ? "TX" : "RX", _i2s_mode_to_str(info.mode),
              info.is_enabled, info.sclk_hz, info.mclk_hz, info.bclk_hz,
              info.total_dma_buf_size);
@@ -83,7 +83,7 @@ static void _check_mclk_jitter(int mode, void *clk_cfg)
         case I2S_COMM_MODE_STD: {
             i2s_std_clk_config_t *std_clk_cfg = (i2s_std_clk_config_t *)clk_cfg;
             clk_src = std_clk_cfg->clk_src;
-            esp_clk_tree_src_get_freq_hz(std_clk_cfg->clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &source_clk);
+            esp_clk_tree_src_get_freq_hz((soc_module_clk_t)std_clk_cfg->clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &source_clk);
             mclk = std_clk_cfg->sample_rate_hz * std_clk_cfg->mclk_multiple;
             break;
         }
@@ -91,7 +91,7 @@ static void _check_mclk_jitter(int mode, void *clk_cfg)
         case I2S_COMM_MODE_TDM: {
             i2s_tdm_clk_config_t *tdm_clk_cfg = (i2s_tdm_clk_config_t *)clk_cfg;
             clk_src = tdm_clk_cfg->clk_src;
-            esp_clk_tree_src_get_freq_hz(tdm_clk_cfg->clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &source_clk);
+            esp_clk_tree_src_get_freq_hz((soc_module_clk_t)tdm_clk_cfg->clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &source_clk);
             mclk = tdm_clk_cfg->sample_rate_hz * tdm_clk_cfg->mclk_multiple;
             break;
         }
@@ -100,7 +100,7 @@ static void _check_mclk_jitter(int mode, void *clk_cfg)
         case I2S_COMM_MODE_PDM: {
             i2s_pdm_tx_clk_config_t *pdm_clk_cfg = (i2s_pdm_tx_clk_config_t *)clk_cfg;
             clk_src = pdm_clk_cfg->clk_src;
-            esp_clk_tree_src_get_freq_hz(pdm_clk_cfg->clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &source_clk);
+            esp_clk_tree_src_get_freq_hz((soc_module_clk_t)pdm_clk_cfg->clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &source_clk);
             mclk = pdm_clk_cfg->sample_rate_hz * pdm_clk_cfg->mclk_multiple;
             break;
         }
@@ -306,7 +306,7 @@ int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bit
             ESP_LOGI(TAG, "STD %s: %" PRIu32 "Hz data/slot=%d/%db ws=%" PRIu32 " %s mask=0x%x mclk=%dx bdiv=%d",
                      chan_info.dir == I2S_DIR_RX ? "RX" : "TX", clk_cfg.sample_rate_hz,
                      (int)slot_cfg.data_bit_width, (int)slot_cfg.slot_bit_width, slot_cfg.ws_width,
-                     slot_cfg.slot_mode == I2S_SLOT_MODE_MONO ? "MONO" : "STEREO", (int)slot_cfg.slot_mask,
+                     slot_cfg.slot_mode == I2S_SLOT_MODE_MONO ? "MONO" : "STEREO", (unsigned)slot_cfg.slot_mask,
                      (int)clk_cfg.mclk_multiple, bclk_div);
             _check_mclk_jitter(I2S_COMM_MODE_STD, &clk_cfg);
         } break;
@@ -344,7 +344,7 @@ int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bit
                 }
                 ESP_LOGI(TAG, "PDM RX: %" PRIu32 "Hz data/slot=%d/%db mask=0x%x",
                          clk_cfg.sample_rate_hz, (int)slot_cfg.data_bit_width,
-                         (int)slot_cfg.slot_bit_width, (int)slot_cfg.slot_mask);
+                         (int)slot_cfg.slot_bit_width, (unsigned)slot_cfg.slot_mask);
 #else
                 ESP_LOGE(TAG, "PDM RX is not supported");
                 return ESP_CODEC_DEV_NOT_SUPPORT;
@@ -384,7 +384,7 @@ int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bit
                 }
                 ESP_LOGI(TAG, "PDM TX: %" PRIu32 "Hz data/slot=%d/%db mask=0x%x",
                          clk_cfg.sample_rate_hz, (int)slot_cfg.data_bit_width,
-                         (int)slot_cfg.slot_bit_width, (int)fs->channel_mask);
+                         (int)slot_cfg.slot_bit_width, (unsigned)fs->channel_mask);
                 _check_mclk_jitter(I2S_COMM_MODE_PDM, &clk_cfg);
 #else
                 ESP_LOGE(TAG, "PDM TX is not supported");
@@ -436,7 +436,7 @@ int i2s_data_hw_set_fs(i2s_chan_handle_t channel, bool is_playback, int slot_bit
                           " mask=0x%x mclk=%dx bdiv=%" PRIu32,
                      chan_info.dir == I2S_DIR_RX ? "RX" : "TX", clk_cfg.sample_rate_hz,
                      (int)slot_cfg.data_bit_width, (int)slot_cfg.slot_bit_width, slot_cfg.ws_width,
-                     slot_cfg.total_slot, (int)slot_cfg.slot_mask, (int)clk_cfg.mclk_multiple,
+                     slot_cfg.total_slot, (unsigned)slot_cfg.slot_mask, (int)clk_cfg.mclk_multiple,
                      clk_cfg.bclk_div);
             _check_mclk_jitter(I2S_COMM_MODE_TDM, &clk_cfg);
         } break;
@@ -492,7 +492,7 @@ int i2s_data_hw_get_bus_info(i2s_chan_handle_t channel, esp_codec_dev_bus_info_t
         }
 #endif  /* SOC_I2S_SUPPORTS_TDM */
         default:
-            ESP_LOGD(TAG, "Parse I2S bus information: mode %d is unsupported", info.mode);
+            ESP_LOGD(TAG, "Parse I2S bus information: mode %d is unsupported", (int)info.mode);
             return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 }
