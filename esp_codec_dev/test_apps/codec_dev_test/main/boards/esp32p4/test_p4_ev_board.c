@@ -826,8 +826,8 @@ static void multiple_es8311_reopen_record_play_run(void)
     TEST_ASSERT_NOT_NULL(data);
 
     for (int round = 0; round < TEST_ES8311_REOPEN_ROUNDS; round++) {
-        ESP_LOGI(TAG, "Reopen record-play round %d/%d: %dHz %dch %dbit %ds",
-                 round + 1, TEST_ES8311_REOPEN_ROUNDS, fs.sample_rate, fs.channel,
+        ESP_LOGI(TAG, "Reopen record-play round %d/%d: %luHz %dch %dbit %ds",
+                 round + 1, TEST_ES8311_REOPEN_ROUNDS, (unsigned long)fs.sample_rate, fs.channel,
                  fs.bits_per_sample, TEST_ES8311_REOPEN_SECONDS);
         ret = esp_codec_dev_open(record_inst.codec_dev, &fs);
         TEST_ESP_OK(ret);

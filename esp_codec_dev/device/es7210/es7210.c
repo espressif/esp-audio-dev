@@ -196,7 +196,7 @@ static int es7210_update_reg_bit(audio_codec_es7210_t *codec, uint8_t reg_addr, 
 
 static int get_coeff(uint32_t mclk, uint32_t lrck)
 {
-    for (int i = 0; i < (sizeof(coeff_div) / sizeof(coeff_div[0])); i++) {
+    for (int i = 0; i < (int)(sizeof(coeff_div) / sizeof(coeff_div[0])); i++) {
         if (coeff_div[i].lrck == lrck && coeff_div[i].mclk == mclk) {
             return i;
         }
@@ -275,7 +275,7 @@ static int es7210_select_mics(audio_codec_es7210_t *codec, uint16_t channel_mask
             ret |= es7210_update_reg_bit(codec, ES7210_MIC4_GAIN_REG46, 0x10, 0x10);
         }
     } else {
-        ESP_LOGE(TAG, "Channel mask 0x%x selects no microphone", channel_mask);
+        ESP_LOGE(TAG, "Channel mask 0x%x selects no microphone", (unsigned)channel_mask);
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
 

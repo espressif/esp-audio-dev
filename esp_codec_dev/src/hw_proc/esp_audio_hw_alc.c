@@ -28,7 +28,7 @@ int esp_audio_hw_alc_init(esp_codec_dev_handle_t dev, const esp_audio_hw_alc_cfg
     const esp_audio_hw_alc_t *alc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_alc_ops, &codec_if, (const void **)&alc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (alc->init == NULL) {
@@ -42,7 +42,7 @@ int esp_audio_hw_alc_init(esp_codec_dev_handle_t dev, const esp_audio_hw_alc_cfg
     ret = alc->init(&codec_if->hw_base, cfg);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "ALC init failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "ALC init failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -58,7 +58,7 @@ int esp_audio_hw_alc_set_gain(esp_codec_dev_handle_t dev, float target_gain)
     const esp_audio_hw_alc_t *alc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_alc_ops, &codec_if, (const void **)&alc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (alc->set_gain == NULL) {
@@ -72,7 +72,7 @@ int esp_audio_hw_alc_set_gain(esp_codec_dev_handle_t dev, float target_gain)
     ret = alc->set_gain(&codec_if->hw_base, target_gain);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "ALC set_gain failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "ALC set_gain failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -88,7 +88,7 @@ int esp_audio_hw_alc_set_channel_mask(esp_codec_dev_handle_t dev, int channel_ma
     const esp_audio_hw_alc_t *alc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_alc_ops, &codec_if, (const void **)&alc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (alc->set_channel == NULL) {
@@ -102,7 +102,7 @@ int esp_audio_hw_alc_set_channel_mask(esp_codec_dev_handle_t dev, int channel_ma
     ret = alc->set_channel(&codec_if->hw_base, channel_mask);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "ALC set_channel failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "ALC set_channel failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -118,7 +118,7 @@ int esp_audio_hw_alc_set_noise_gate(esp_codec_dev_handle_t dev, float threshold)
     const esp_audio_hw_alc_t *alc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_alc_ops, &codec_if, (const void **)&alc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve ALC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (alc->set_noise_gate == NULL) {
@@ -132,7 +132,7 @@ int esp_audio_hw_alc_set_noise_gate(esp_codec_dev_handle_t dev, float threshold)
     ret = alc->set_noise_gate(&codec_if->hw_base, threshold);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "ALC set_noise_gate failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "ALC set_noise_gate failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }

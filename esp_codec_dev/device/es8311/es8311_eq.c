@@ -14,12 +14,12 @@
 
 static const char *TAG = "ES8311_EQ";
 
-#define ES8311_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES8311_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static const int adc_eq_band_base[] = {

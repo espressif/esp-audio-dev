@@ -133,7 +133,7 @@ static int codec_dev_map_validate_mask_ids(uint16_t mask, const esp_codec_dev_ch
     }
     uint16_t valid_mask = codec_dev_map_make_low_mask(id_count);
     if ((mask & ~valid_mask) != 0) {
-        ESP_LOGE(TAG, "Validate packed map failed: mask 0x%04x exceeds ID count %u", mask, id_count);
+        ESP_LOGE(TAG, "Validate packed map failed: mask 0x%04x exceeds ID count %u", (unsigned)mask, (unsigned)id_count);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     if (map->value != 0 && codec_dev_map_has_dense_prefix(map) == false) {
@@ -147,18 +147,18 @@ static int codec_dev_map_validate_mask_ids(uint16_t mask, const esp_codec_dev_ch
             break;
         }
         if (channel_id > id_count) {
-            ESP_LOGE(TAG, "Validate packed map failed: ID %u exceeds count %u", channel_id, id_count);
+            ESP_LOGE(TAG, "Validate packed map failed: ID %u exceeds count %u", (unsigned)channel_id, (unsigned)id_count);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         uint16_t bit = (uint16_t)(1U << (channel_id - 1));
         if ((mask & bit) == 0 || (order_mask & bit) != 0) {
-            ESP_LOGE(TAG, "Validate packed map failed: ID %u is missing or duplicated", channel_id);
+            ESP_LOGE(TAG, "Validate packed map failed: ID %u is missing or duplicated", (unsigned)channel_id);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         order_mask |= bit;
     }
     if (order_mask != mask) {
-        ESP_LOGE(TAG, "Validate packed map failed: map does not match mask 0x%04x", mask);
+        ESP_LOGE(TAG, "Validate packed map failed: map does not match mask 0x%04x", (unsigned)mask);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     return ESP_CODEC_DEV_OK;
@@ -214,12 +214,12 @@ bool codec_dev_map_is_valid(const esp_codec_dev_channel_map_t *map)
             break;
         }
         if (id > ESP_CODEC_DEV_MAX_MAP_CHANNELS) {
-            ESP_LOGE(TAG, "Packed map ID is out of range: %u", id);
+            ESP_LOGE(TAG, "Packed map ID is out of range: %u", (unsigned)id);
             return false;
         }
         uint16_t bit = (uint16_t)(1U << id);
         if (used_ids & bit) {
-            ESP_LOGE(TAG, "Packed map has a duplicated ID: %u", id);
+            ESP_LOGE(TAG, "Packed map has a duplicated ID: %u", (unsigned)id);
             return false;
         }
         used_ids |= bit;
@@ -262,12 +262,12 @@ int codec_dev_map_to_mask(const esp_codec_dev_channel_map_t *map, uint8_t id_cou
             continue;
         }
         if (id > id_count) {
-            ESP_LOGE(TAG, "Build mask from map failed: ID %u exceeds count %u", id, id_count);
+            ESP_LOGE(TAG, "Build mask from map failed: ID %u exceeds count %u", (unsigned)id, (unsigned)id_count);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         uint16_t bit = (uint16_t)(1U << (id - 1));
         if (collected & bit) {
-            ESP_LOGE(TAG, "Build mask from map failed: duplicated ID %u", id);
+            ESP_LOGE(TAG, "Build mask from map failed: duplicated ID %u", (unsigned)id);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         collected |= bit;
@@ -288,13 +288,12 @@ int codec_dev_map_validate_device(const esp_codec_dev_channel_map_t *device_map)
     for (uint8_t slot = 1; slot <= total_slot; slot++) {
         uint8_t channel_id = codec_dev_map_get(device_map, slot);
         if (channel_id == 0 || channel_id > total_slot) {
-            ESP_LOGE(TAG, "Validate device map failed: channel %u is invalid for %d slots",
-                     channel_id, total_slot);
+            ESP_LOGE(TAG, "Validate device map failed: channel %u is invalid for %d slots", (unsigned)channel_id, total_slot);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         uint16_t bit = (uint16_t)(1U << (channel_id - 1));
         if ((used_mask & bit) != 0) {
-            ESP_LOGE(TAG, "Validate device map failed: channel %u is duplicated", channel_id);
+            ESP_LOGE(TAG, "Validate device map failed: channel %u is duplicated", (unsigned)channel_id);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         used_mask |= bit;
@@ -319,7 +318,7 @@ int codec_dev_map_channel_id_to_slot(const esp_codec_dev_channel_map_t *device_m
     }
     int total_slot = codec_dev_map_count(device_map);
     if (channel_id > total_slot) {
-        ESP_LOGE(TAG, "Resolve channel slot failed: channel %u exceeds slot count %d", channel_id, total_slot);
+        ESP_LOGE(TAG, "Resolve channel slot failed: channel %u exceeds slot count %d", (unsigned)channel_id, total_slot);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     *slot = codec_dev_map_find_pos(device_map, channel_id);
@@ -340,7 +339,7 @@ int codec_dev_map_slots_to_memory(const esp_codec_dev_channel_map_t *device_map,
     }
     int total_slot = codec_dev_map_count(device_map);
     if ((slot_mask & ~codec_dev_map_make_low_mask((uint8_t)total_slot)) != 0) {
-        ESP_LOGE(TAG, "Convert slot mask failed: mask 0x%04x exceeds slot count %d", slot_mask, total_slot);
+        ESP_LOGE(TAG, "Convert slot mask failed: mask 0x%04x exceeds slot count %d", (unsigned)slot_mask, total_slot);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     memory_map->value = 0;
@@ -497,8 +496,7 @@ int codec_dev_map_to_labels(const char *board_labels, const esp_codec_dev_channe
     for (int mem_pos = 1; mem_pos <= channel_count; mem_pos++) {
         uint8_t channel_id = codec_dev_map_get(memory_map, (uint8_t)mem_pos);
         if (channel_id == 0 || channel_id > board.count) {
-            ESP_LOGE(TAG, "Invalid channel ID %u at memory position %d, label count: %d",
-                     channel_id, mem_pos, board.count);
+            ESP_LOGE(TAG, "Invalid channel ID %u at memory position %d, label count: %d", (unsigned)channel_id, mem_pos, board.count);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
         const char *token = board.label[channel_id - 1];

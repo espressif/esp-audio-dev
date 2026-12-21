@@ -13,12 +13,12 @@
 
 static const char *TAG = "ES7210_ALC";
 
-#define ES7210_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES7210_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static const int16_t alc_level[] = {
@@ -48,7 +48,7 @@ static int es7210_set_min_max_level(const audio_hw_base_t *hw_base, bool alc12, 
     int reg_v = (get_reg_by_level(max) << 4) | (get_reg_by_level(min));
     int reg = alc12 ? ES7210_ADC12_LEVEL_REG19 : ES7210_ADC34_LEVEL_REG18;
     res = audio_hw_set_reg(hw_base, reg, reg_v);
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", reg, reg_v);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)reg, (unsigned)reg_v);
     return res;
 }
 
@@ -94,7 +94,7 @@ static int es7210_set_alc_channel(const audio_hw_base_t *hw_base, int channel_ma
         ESP_LOGD(TAG, "Disable ALC");
         return es7210_set_alc_target_gain(hw_base, 0);
     }
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES7210_ALC_SELECT_REG16, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES7210_ALC_SELECT_REG16, (unsigned)reg);
     return ESP_CODEC_DEV_OK;
 }
 

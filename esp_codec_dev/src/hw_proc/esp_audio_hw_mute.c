@@ -28,7 +28,7 @@ int esp_audio_hw_auto_mute_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_h
     const esp_audio_hw_mute_t *mute = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_mute_ops, &codec_if, (const void **)&mute);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (mute->set_auto_mute_cfg == NULL) {
@@ -42,7 +42,7 @@ int esp_audio_hw_auto_mute_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_h
     ret = mute->set_auto_mute_cfg(&codec_if->hw_base, cfg);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Auto mute set_cfg failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Auto mute set_cfg failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -58,7 +58,7 @@ int esp_audio_hw_auto_mute_enable(esp_codec_dev_handle_t dev, bool enable)
     const esp_audio_hw_mute_t *mute = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_mute_ops, &codec_if, (const void **)&mute);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (mute->enable_auto_mute == NULL) {
@@ -72,7 +72,7 @@ int esp_audio_hw_auto_mute_enable(esp_codec_dev_handle_t dev, bool enable)
     ret = mute->enable_auto_mute(&codec_if->hw_base, enable);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Auto mute enable failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Auto mute enable failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -88,7 +88,7 @@ int esp_audio_hw_soft_mute_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_h
     const esp_audio_hw_mute_t *mute = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_mute_ops, &codec_if, (const void **)&mute);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (mute->set_soft_mute_cfg == NULL) {
@@ -102,7 +102,7 @@ int esp_audio_hw_soft_mute_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_h
     ret = mute->set_soft_mute_cfg(&codec_if->hw_base, cfg);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Soft mute set_cfg failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Soft mute set_cfg failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -118,7 +118,7 @@ int esp_audio_hw_soft_mute_enable(esp_codec_dev_handle_t dev, bool enable)
     const esp_audio_hw_mute_t *mute = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_mute_ops, &codec_if, (const void **)&mute);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve mute ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (mute->enable_soft_mute == NULL) {
@@ -132,7 +132,7 @@ int esp_audio_hw_soft_mute_enable(esp_codec_dev_handle_t dev, bool enable)
     ret = mute->enable_soft_mute(&codec_if->hw_base, enable);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Soft mute enable failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Soft mute enable failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }

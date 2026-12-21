@@ -72,7 +72,7 @@ int esp_audio_hw_proc_lock_open(const audio_codec_if_t *codec_if, const char *ta
 {
     int ret = esp_audio_hw_proc_lock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(tag, "Failed to lock hw_proc: ret 0x%x", ret);
+        ESP_LOGE(tag, "Failed to lock hw_proc: ret 0x%x", (unsigned)ret);
         return ret;
     }
     ret = esp_audio_hw_proc_check_open(codec_if);

@@ -17,12 +17,13 @@
 #include "unity_test_utils.h"
 #include "test_board_periph.h"
 
-static const char *TAG = "CODEC_DEV_TEST";
-
 #define TEST_MEMORY_LEAK_THRESHOLD  (400)
 #define TEST_MEMORY_LEAK_ENABLE     (0)
 
-static void warmup_i2c(uint8_t port, codec_i2c_pin_t *i2c_pin)
+/* Used by all targets except ESP32-C3 PDM TX warmup; keep unused attr for that branch. */
+static const char *TAG __attribute__((unused)) = "CODEC_DEV_TEST";
+
+static void __attribute__((unused)) warmup_i2c(uint8_t port, codec_i2c_pin_t *i2c_pin)
 {
     int ret = ut_i2c_init(port, i2c_pin);
     if (ret != 0) {
@@ -32,7 +33,7 @@ static void warmup_i2c(uint8_t port, codec_i2c_pin_t *i2c_pin)
     ut_i2c_deinit(port);
 }
 
-static void warmup_i2s(uint8_t port, codec_i2s_pin_t *i2s_pin)
+static void __attribute__((unused)) warmup_i2s(uint8_t port, codec_i2s_pin_t *i2s_pin)
 {
     ut_set_i2s_mode(I2S_COMM_MODE_STD, I2S_COMM_MODE_STD);
     int ret = ut_i2s_init(port, i2s_pin, I2S_CLK_SRC_DEFAULT);

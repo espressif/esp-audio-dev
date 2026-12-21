@@ -1,4 +1,10 @@
 #
+# Keep -Werror. IDF 5.4/5.5 default this option to y and replace -Werror with
+# -Werror=all, so warnings outside -Wall stay as warnings.
+#
+# CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS is not set
+
+#
 # Serial flasher config
 #
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y

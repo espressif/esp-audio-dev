@@ -28,7 +28,7 @@ int esp_audio_hw_line_enable_in(esp_codec_dev_handle_t dev, bool enable)
     const esp_audio_hw_line_t *line = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_line_ops, &codec_if, (const void **)&line);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve line ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve line ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (line->enable_in == NULL) {
@@ -42,7 +42,7 @@ int esp_audio_hw_line_enable_in(esp_codec_dev_handle_t dev, bool enable)
     ret = line->enable_in(&codec_if->hw_base, enable);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Line enable_in failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Line enable_in failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -58,7 +58,7 @@ int esp_audio_hw_line_enable_out(esp_codec_dev_handle_t dev, bool enable)
     const esp_audio_hw_line_t *line = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_line_ops, &codec_if, (const void **)&line);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve line ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve line ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (line->enable_out == NULL) {
@@ -72,7 +72,7 @@ int esp_audio_hw_line_enable_out(esp_codec_dev_handle_t dev, bool enable)
     ret = line->enable_out(&codec_if->hw_base, enable);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Line enable_out failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Line enable_out failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }

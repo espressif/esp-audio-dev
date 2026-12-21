@@ -13,12 +13,12 @@
 
 static const char *TAG = "ES7210_MUTE";
 
-#define ES7210_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES7210_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static const int16_t noise_gate[] = {
@@ -107,7 +107,7 @@ static int es7210_auto_mute_enable(const audio_hw_base_t *hw_base, bool enable)
     ES7210_RETURN_ON_ERROR(es7210_auto_mute_select(hw_base, channel_mask, enable, true), "Set ADC12 auto mute");
     ES7210_RETURN_ON_ERROR(es7210_auto_mute_select(hw_base, channel_mask, enable, false), "Set ADC34 auto mute");
 
-    ESP_LOGD(TAG, "Auto mute[0x%x] %s", channel_mask, enable ? "enable" : "disable");
+    ESP_LOGD(TAG, "Auto mute[0x%x] %s", (unsigned)channel_mask, enable ? "enable" : "disable");
     return ESP_CODEC_DEV_OK;
 }
 

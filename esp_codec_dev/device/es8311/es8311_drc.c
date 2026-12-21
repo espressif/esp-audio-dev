@@ -14,12 +14,12 @@
 
 static const char *TAG = "ES8311_DRC";
 
-#define ES8311_RETURN_ON_ERROR(ret, operation)  do {        \
-    int err = (ret);                                        \
-    if (err != ESP_CODEC_DEV_OK) {                          \
-        ESP_LOGE(TAG, operation " failed: ret 0x%x", err);  \
-        return err;                                         \
-    }                                                       \
+#define ES8311_RETURN_ON_ERROR(ret, operation)  do {                  \
+    int err = (ret);                                                  \
+    if (err != ESP_CODEC_DEV_OK) {                                    \
+        ESP_LOGE(TAG, operation " failed: ret 0x%x", (unsigned)err);  \
+        return err;                                                   \
+    }                                                                 \
 } while (0)
 
 static const int16_t target_table[] = {
@@ -63,7 +63,7 @@ static int es8311_drc_init(const audio_hw_base_t *hw_base, const esp_audio_hw_dr
     ESP_LOGD(TAG, "Max gain: %.1f, min gain: %.1f", target_table[max_gain_reg] / 10.0, target_table[min_gain_reg] / 10.0);
     reg = (max_gain_reg << 4) | min_gain_reg;
     ES8311_RETURN_ON_ERROR(audio_hw_set_reg(hw_base, ES8311_DAC_REG35, reg), "Set DRC gain");
-    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", ES8311_DAC_REG35, reg);
+    ESP_LOGD(TAG, "Reg(0x%x): 0x%x", (unsigned)ES8311_DAC_REG35, (unsigned)reg);
 
     ES8311_RETURN_ON_ERROR(es8311_drc_enable(hw_base, true), "Enable DRC");
 

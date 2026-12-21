@@ -81,7 +81,7 @@ static int _get_dir_mode(codec_dev_t *dev, esp_codec_dev_type_t dir, esp_codec_d
         *mode = out_mode;
         return ESP_CODEC_DEV_OK;
     }
-    ESP_LOGE(TAG, "Get data direction mode failed: direction %d is invalid", dir);
+    ESP_LOGE(TAG, "Get data direction mode failed: direction %d is invalid", (int)dir);
     return ESP_CODEC_DEV_INVALID_ARG;
 }
 
@@ -100,7 +100,7 @@ static int _get_slot_map(codec_dev_t *dev, esp_codec_dev_i2s_mode_t mode,
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     if (total_slot == 0 || total_slot > ESP_CODEC_DEV_MAX_MAP_CHANNELS) {
-        ESP_LOGE(TAG, "Get codec slot mapping failed: slot count %u is invalid", total_slot);
+        ESP_LOGE(TAG, "Get codec slot mapping failed: slot count %u is invalid", (unsigned)total_slot);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     int ret = _ensure_order_table(dev);
@@ -113,14 +113,14 @@ static int _get_slot_map(codec_dev_t *dev, esp_codec_dev_i2s_mode_t mode,
         if (rows[i].mode == mode && rows[i].channels == total_slot) {
             if (codec_dev_map_validate_device(&rows[i].map) != ESP_CODEC_DEV_OK ||
                 codec_dev_map_count(&rows[i].map) != total_slot) {
-                ESP_LOGE(TAG, "Get codec slot mapping failed: invalid map for %u slots", total_slot);
+                ESP_LOGE(TAG, "Get codec slot mapping failed: invalid map for %u slots", (unsigned)total_slot);
                 return ESP_CODEC_DEV_INVALID_ARG;
             }
             *device_map = rows[i].map;
             return ESP_CODEC_DEV_OK;
         }
     }
-    ESP_LOGD(TAG, "Get codec slot mapping: no %u-slot entry for mode %d", total_slot, mode);
+    ESP_LOGD(TAG, "Get codec slot mapping: no %u-slot entry for mode %d", (unsigned)total_slot, mode);
     return ESP_CODEC_DEV_NOT_SUPPORT;
 }
 
@@ -166,14 +166,14 @@ static int _register_map_query(codec_dev_t *dev, esp_codec_dev_type_t dir)
     } else if (dir == ESP_CODEC_DEV_TYPE_OUT) {
         query = &dev->out_map_query;
     } else {
-        ESP_LOGE(TAG, "Register map query failed: direction %d is invalid", dir);
+        ESP_LOGE(TAG, "Register map query failed: direction %d is invalid", (int)dir);
         return ESP_CODEC_DEV_INVALID_ARG;
     }
     query->ctx = dev;
     query->resolve_cb = _resolve_slot_map;
     int ret = dev->data_if->set_map_query(dev->data_if, dir, query);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Register map query failed: direction %d, ret=%d", dir, ret);
+        ESP_LOGE(TAG, "Register map query failed: direction %d, ret=%d", (int)dir, ret);
         memset(query, 0, sizeof(*query));
     }
     return ret;
@@ -220,8 +220,7 @@ static int _try_prepare_map_query(codec_dev_t *dev, esp_codec_dev_type_t dir,
     }
     int ret = _register_map_query(dev, dir);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to register %s map query, ret=0x%x",
-                 dir == ESP_CODEC_DEV_TYPE_IN ? "input" : "output", ret);
+        ESP_LOGE(TAG, "Failed to register %s map query, ret=0x%x", dir == ESP_CODEC_DEV_TYPE_IN ? "input" : "output", (unsigned)ret);
         return ret;
     }
     *query_active = true;
@@ -229,8 +228,7 @@ static int _try_prepare_map_query(codec_dev_t *dev, esp_codec_dev_type_t dir,
     _expand_mono_frame(app_fs, &planner_fs);
     ret = _resolve_expected_map(dev, dir, &planner_fs, expected);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve %s logical selection, ret=0x%x",
-                 dir == ESP_CODEC_DEV_TYPE_IN ? "input" : "output", ret);
+        ESP_LOGE(TAG, "Failed to resolve %s logical selection, ret=0x%x", dir == ESP_CODEC_DEV_TYPE_IN ? "input" : "output", (unsigned)ret);
     }
     return ret;
 }
@@ -299,9 +297,7 @@ static int _resolve_hw_fmt_from_map(codec_dev_t *dev, const esp_codec_dev_channe
         if (ret != ESP_CODEC_DEV_OK) {
             continue;
         }
-        ESP_LOGI(TAG, "Resolved map 0x%lx to ch_num=%d, ch_mask=0x%x, data_mode=%s, dev_map=0x%lx",
-                 (unsigned long)req_map->value, cand->channels, cand_ch_mask, mode_name,
-                 (unsigned long)cand->map.value);
+        ESP_LOGI(TAG, "Resolved map 0x%lx to ch_num=%d, ch_mask=0x%x, data_mode=%s, dev_map=0x%lx", (unsigned long)req_map->value, cand->channels, (unsigned)cand_ch_mask, mode_name, (unsigned long)cand->map.value);
         *ch_num = cand->channels;
         *ch_mask = cand_ch_mask;
         return ESP_CODEC_DEV_OK;
@@ -341,7 +337,7 @@ static int _read_direct(codec_dev_t *dev, void *data, int len)
     const audio_codec_data_if_t *data_if = dev->data_if;
     int ret = data_if->read(data_if, (uint8_t *)data, len);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to read audio data, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to read audio data, ret=0x%x", (unsigned)ret);
         return ret;
     }
     if (dev->mirror) {
@@ -394,7 +390,7 @@ static int _read_with_convert(codec_dev_t *dev, void *data, int len,
         free(recv_data);
     }
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to read audio data, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to read audio data, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -416,12 +412,12 @@ static int _write_direct(codec_dev_t *dev, void *data, int len)
     }
     int ret = _apply_sw_vol(dev, (uint8_t *)data, len);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to apply software volume, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to apply software volume, ret=0x%x", (unsigned)ret);
         return ret;
     }
     ret = data_if->write(data_if, (uint8_t *)data, len);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to write audio data, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to write audio data, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -473,7 +469,7 @@ static int _write_with_convert(codec_dev_t *dev, void *data, int len,
         free(send_data);
     }
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to write audio data, ret=0x%x", ret);
+        ESP_LOGE(TAG, "Failed to write audio data, ret=0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -707,8 +703,7 @@ int codec_dev_layout_resolve_hw_fs(codec_dev_t *dev, const esp_codec_dev_channel
             ESP_LOGW(TAG, "Invalid MCLK multiple %d for %d channels, keeping %d",
                      resolved, new_ch_num, hw_fs->mclk_multiple);
         } else if (ret != ESP_CODEC_DEV_NOT_SUPPORT) {
-            ESP_LOGW(TAG, "MCLK multiple query failed for %d channels (ret=0x%x), keeping %d",
-                     new_ch_num, ret, hw_fs->mclk_multiple);
+            ESP_LOGW(TAG, "MCLK multiple query failed for %d channels (ret=0x%x), keeping %d", new_ch_num, (unsigned)ret, hw_fs->mclk_multiple);
         }
     }
     return ESP_CODEC_DEV_OK;
@@ -861,19 +856,19 @@ reconfig_rollback:
             if (codec->hw_base.set_fs) {
                 int fs_ret = codec->hw_base.set_fs(&codec->hw_base, &old_fs, dev->dev_caps);
                 if (fs_ret != ESP_CODEC_DEV_OK) {
-                    ESP_LOGW(TAG, "Reconfigure rollback: restore codec fs failed, ret=0x%x", fs_ret);
+                    ESP_LOGW(TAG, "Reconfigure rollback: restore codec fs failed, ret=0x%x", (unsigned)fs_ret);
                 }
             }
             if (dev->input_opened && codec->adc_if && codec->adc_if->ops.enable) {
                 int en_ret = codec->adc_if->ops.enable(codec, true);
                 if (en_ret != ESP_CODEC_DEV_OK) {
-                    ESP_LOGW(TAG, "Reconfigure rollback: restore ADC enable failed, ret=0x%x", en_ret);
+                    ESP_LOGW(TAG, "Reconfigure rollback: restore ADC enable failed, ret=0x%x", (unsigned)en_ret);
                 }
             }
             if (dev->output_opened && codec->dac_if && codec->dac_if->ops.enable) {
                 int en_ret = codec->dac_if->ops.enable(codec, true);
                 if (en_ret != ESP_CODEC_DEV_OK) {
-                    ESP_LOGW(TAG, "Reconfigure rollback: restore DAC enable failed, ret=0x%x", en_ret);
+                    ESP_LOGW(TAG, "Reconfigure rollback: restore DAC enable failed, ret=0x%x", (unsigned)en_ret);
                 }
             }
         }

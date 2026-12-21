@@ -6,6 +6,7 @@ endif()
 list(APPEND EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../..")
 
 set(COMPONENTS main)
+set(ESP_CODEC_DEV_STRICT_WARNINGS ON)
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(codec_dev_uac_test)

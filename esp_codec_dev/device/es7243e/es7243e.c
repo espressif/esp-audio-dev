@@ -157,7 +157,7 @@ static int es7243e_set_bits_per_sample(audio_codec_es7243e_t *codec, uint8_t bit
 {
     int sdp_word_len_code = es7243e_get_sdp_word_len_code(bits_per_sample);
     if (sdp_word_len_code < 0) {
-        ESP_LOGW(TAG, "Unsupported bits_per_sample=%u", bits_per_sample);
+        ESP_LOGW(TAG, "Unsupported bits_per_sample=%u", (unsigned)bits_per_sample);
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     // 0x0B[4:2]: SDP word length

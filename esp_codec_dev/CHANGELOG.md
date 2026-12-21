@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0.0-rc2
+
+### Bug Fixed
+
+- Fixed `uint32_t` log format specifier mismatches in `es8311`, `es7243e`, and `cjc8910` by printing `sample_rate` with `PRIu32` or `%lu` and `(unsigned long)`.
+
+### Refactor
+
+- Resolved signedness, enum conversion, sign-compare, unused-symbol, and function prototype warnings across `esp_codec_dev` and its test apps under opt-in strict warning checks.
+
 ## v2.0.0-rc1
 
 ### Feature

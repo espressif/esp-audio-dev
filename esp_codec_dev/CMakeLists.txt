@@ -123,7 +123,7 @@ if (CONFIG_CODEC_ZL38063_SUPPORT)
   list(APPEND COMPONENT_PRIV_INCLUDEDIRS
     device/zl38063/api_lib
     device/zl38063/firmware)
-  list(APPEND COMPONENT_SRCS device/zl38063/zl38063.c
+  set(zl38063_vendor_srcs
     device/zl38063/api_lib/vprocTwolf_access.c
     device/zl38063/api_lib/vproc_common.c
     device/zl38063/example_apps/tw_hal_verify.c
@@ -131,6 +131,7 @@ if (CONFIG_CODEC_ZL38063_SUPPORT)
     device/zl38063/example_apps/tw_ldfw.c
     device/zl38063/example_apps/tw_ldfwcfg.c
     device/zl38063/example_apps/tw_spi_access.c)
+  list(APPEND COMPONENT_SRCS device/zl38063/zl38063.c ${zl38063_vendor_srcs})
 endif()
 
 if (CONFIG_CODEC_CJC8910_SUPPORT)
@@ -143,6 +144,14 @@ idf_component_register(SRCS "${COMPONENT_SRCS}"
                        PRIV_REQUIRES ${priv_requires}
                        REQUIRES ${requires}
                        LDFRAGMENTS "linker.lf")
+
+if(ESP_CODEC_DEV_STRICT_WARNINGS OR "$ENV{ESP_CODEC_DEV_STRICT_WARNINGS}")
+  include(${CMAKE_CURRENT_LIST_DIR}/cmake/strict_warnings.cmake)
+  esp_codec_dev_strict_warnings(${COMPONENT_LIB})
+  if(zl38063_vendor_srcs)
+    set_source_files_properties(${zl38063_vendor_srcs} PROPERTIES COMPILE_OPTIONS -w)
+  endif()
+endif()
 
 idf_component_get_property(esp_codec_dev_version ${COMPONENT_NAME} COMPONENT_VERSION)
 if(esp_codec_dev_version)

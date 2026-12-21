@@ -28,7 +28,7 @@ int esp_audio_hw_drc_init(esp_codec_dev_handle_t dev, const esp_audio_hw_drc_cfg
     const esp_audio_hw_drc_t *drc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_drc_ops, &codec_if, (const void **)&drc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve DRC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve DRC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (drc->init == NULL) {
@@ -42,7 +42,7 @@ int esp_audio_hw_drc_init(esp_codec_dev_handle_t dev, const esp_audio_hw_drc_cfg
     ret = drc->init(&codec_if->hw_base, cfg);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "DRC init failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "DRC init failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -58,7 +58,7 @@ int esp_audio_hw_drc_set_offset_gain(esp_codec_dev_handle_t dev, float offset_ga
     const esp_audio_hw_drc_t *drc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_drc_ops, &codec_if, (const void **)&drc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve DRC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve DRC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (drc->set_offset_gain == NULL) {
@@ -72,7 +72,7 @@ int esp_audio_hw_drc_set_offset_gain(esp_codec_dev_handle_t dev, float offset_ga
     ret = drc->set_offset_gain(&codec_if->hw_base, offset_gain);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "DRC set_offset_gain failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "DRC set_offset_gain failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -88,7 +88,7 @@ int esp_audio_hw_drc_enable(esp_codec_dev_handle_t dev, bool enable)
     const esp_audio_hw_drc_t *drc = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_drc_ops, &codec_if, (const void **)&drc);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve DRC ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve DRC ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (drc->enable == NULL) {
@@ -102,7 +102,7 @@ int esp_audio_hw_drc_enable(esp_codec_dev_handle_t dev, bool enable)
     ret = drc->enable(&codec_if->hw_base, enable);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "DRC enable failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "DRC enable failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }

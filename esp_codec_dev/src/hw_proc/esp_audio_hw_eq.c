@@ -28,7 +28,7 @@ int esp_audio_hw_eq_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_hw_eq_cf
     const esp_audio_hw_eq_t *eq = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_eq_ops, &codec_if, (const void **)&eq);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (eq->set_cfg == NULL) {
@@ -42,7 +42,7 @@ int esp_audio_hw_eq_set_cfg(esp_codec_dev_handle_t dev, const esp_audio_hw_eq_cf
     ret = eq->set_cfg(&codec_if->hw_base, cfg);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "EQ set_cfg failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "EQ set_cfg failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -58,7 +58,7 @@ int esp_audio_hw_eq_set_band_para(esp_codec_dev_handle_t dev, const esp_audio_hw
     const esp_audio_hw_eq_t *eq = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_eq_ops, &codec_if, (const void **)&eq);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (eq->set_band_para == NULL) {
@@ -72,7 +72,7 @@ int esp_audio_hw_eq_set_band_para(esp_codec_dev_handle_t dev, const esp_audio_hw
     ret = eq->set_band_para(&codec_if->hw_base, para, index);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "EQ set_band_para failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "EQ set_band_para failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -88,7 +88,7 @@ int esp_audio_hw_eq_enable(esp_codec_dev_handle_t dev, bool enable)
     const esp_audio_hw_eq_t *eq = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_eq_ops, &codec_if, (const void **)&eq);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (eq->enable == NULL) {
@@ -102,7 +102,7 @@ int esp_audio_hw_eq_enable(esp_codec_dev_handle_t dev, bool enable)
     ret = eq->enable(&codec_if->hw_base, enable);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "EQ enable failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "EQ enable failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }
@@ -118,7 +118,7 @@ int esp_audio_hw_eq_dump_info(esp_codec_dev_handle_t dev)
     const esp_audio_hw_eq_t *eq = NULL;
     int ret = esp_audio_hw_proc_resolve(dev, _get_eq_ops, &codec_if, (const void **)&eq);
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", ret);
+        ESP_LOGE(TAG, "Failed to resolve EQ ops: ret 0x%x", (unsigned)ret);
         return ret;
     }
     if (eq->dump_info == NULL) {
@@ -132,7 +132,7 @@ int esp_audio_hw_eq_dump_info(esp_codec_dev_handle_t dev)
     ret = eq->dump_info(&codec_if->hw_base);
     esp_audio_hw_proc_unlock();
     if (ret != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "EQ dump_info failed: ret 0x%x", ret);
+        ESP_LOGE(TAG, "EQ dump_info failed: ret 0x%x", (unsigned)ret);
     }
     return ret;
 }

@@ -210,7 +210,7 @@ static int aw88298_set_vol(const audio_codec_if_t *h, int ch_mask, float volume)
     int reg = esp_codec_dev_vol_calc_reg(&vol_range, volume);
     reg = (reg << 8) | 0x64;
     int ret = aw88298_write_reg(codec, AW88298_HAGCCFG4_REG0C, reg);
-    ESP_LOGD(TAG, "Set volume reg:%x db:%.2f", reg, esp_codec_dev_vol_calc_db(&vol_range, reg >> 8));
+    ESP_LOGD(TAG, "Set volume reg:%x db:%.2f", (unsigned)reg, esp_codec_dev_vol_calc_db(&vol_range, reg >> 8));
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
