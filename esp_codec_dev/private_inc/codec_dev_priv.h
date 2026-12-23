@@ -53,6 +53,7 @@ typedef struct codec_dev_s {
     esp_codec_dev_channel_map_t  set_map;                                     /*!< Requested memory map */
     esp_codec_dev_channel_map_t  cur_map;                                     /*!< Current hardware/DMA memory map */
     esp_codec_dev_sample_info_t  fs;                                          /*!< Application sample format */
+    esp_codec_dev_i2s_req_t      i2s_req;                                     /*!< Active I2S bus requirements requested by codec */
     codec_dev_mirror_handle_t    mirror;                                      /*!< Optional input mirror */
 
     /* A registered map query always has a resolve callback, so it carries its own validity.
@@ -121,6 +122,14 @@ bool codec_dev_verify_fs_para(codec_dev_t *dev, esp_codec_dev_sample_info_t *fs)
 
 /** Query the running I2S format. NOT_FOUND means idle or a different data backend. */
 int codec_dev_i2s_get_active_fmt(const audio_codec_data_if_t *data, esp_codec_dev_sample_info_t *fs);
+
+/** Cache codec I2S bus requirements on an I2S data backend before set_fmt(). */
+int codec_dev_i2s_set_req(const audio_codec_data_if_t *data, esp_codec_dev_type_t dir,
+                          const esp_codec_dev_i2s_req_t *req,
+                          esp_codec_dev_i2s_req_t *applied_req);
+
+/** Push the codec's I2S bus requirements (if any) to the data backend. */
+int codec_dev_apply_i2s_req(codec_dev_t *dev, const esp_codec_dev_sample_info_t *fs);
 
 /** Save only a failed data shutdown for a subsequent close(). */
 int codec_dev_disable_data(codec_dev_t *dev, esp_codec_dev_type_t dir);

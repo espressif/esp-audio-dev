@@ -943,6 +943,20 @@ static int es8389_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t *
     return (ret == ESP_CODEC_DEV_OK) ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_WRITE_FAIL;
 }
 
+static int es8389_get_i2s_req(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs,
+                              esp_codec_dev_type_t dev_type, esp_codec_dev_i2s_req_t *req)
+{
+    audio_codec_es8389_t *codec = (audio_codec_es8389_t *)h;
+    if (codec == NULL || fs == NULL || req == NULL || (dev_type & ESP_CODEC_DEV_TYPE_IN_OUT) == 0) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    /* In BCLK-derived no_mclk mode, when the host uses a 40 MHz clock source (e.g. XTAL),
+     * 32fs at 44.1 / 48 kHz suffers severe fractional-divider BCLK jitter. Require at least
+     * 64fs to mitigate the host clock jitter rather than an ES8389 limitation itself. */
+    req->min_frame_bits = (!codec->use_mclk && fs->sample_rate >= 44100) ? 64 : 0;
+    return ESP_CODEC_DEV_OK;
+}
+
 static int es8389_set_reg(const audio_hw_base_t *h, int reg, int value)
 {
     audio_codec_es8389_t *codec = (audio_codec_es8389_t *)h;
@@ -1147,6 +1161,7 @@ const audio_codec_if_t *es8389_codec_new(es8389_codec_cfg_t *codec_cfg)
     codec->base.hw_base.is_open = es8389_is_open;
     codec->base.hw_base.set_fs = es8389_set_fs;
     codec->base.hw_base.set_sysclk = es8389_set_sysclk;
+    codec->base.hw_base.get_i2s_req = es8389_get_i2s_req;
     codec->base.hw_base.set_reg = es8389_set_reg;
     codec->base.hw_base.get_reg = es8389_get_reg;
     codec->base.hw_base.dump_reg = es8389_dump;

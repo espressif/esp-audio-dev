@@ -854,6 +854,230 @@ TEST_CASE("es8389 no_mclk rejects sample rate mismatch", "[mock][bus_if][codec]"
     test_es8389_no_mclk_rejects_sample_rate_mismatch();
 }
 
+static void test_es8389_min_frame_bits_requires_64fs_for_high_rate_no_mclk(void)
+{
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES8389_CODEC_DEFAULT_ADDR);
+    es8389_codec_cfg_t no_mclk_cfg = {
+        .ctrl_if = &ctrl.base,
+        .sys_cfg = {
+            .no_mclk = true,
+        },
+        .pa_cfg = {
+            .pa_pin = -1,
+        },
+    };
+    const audio_codec_if_t *no_mclk_codec = es8389_codec_new(&no_mclk_cfg);
+    TEST_ASSERT_NOT_NULL(no_mclk_codec);
+    TEST_ASSERT_NOT_NULL(no_mclk_codec->hw_base.get_i2s_req);
+
+    static const struct {
+        uint32_t  sample_rate;
+        uint16_t  expected_bits;
+    } cases[] = {
+        {8000, 0},
+        {16000, 0},
+        {24000, 0},
+        {44100, 64},
+        {48000, 64},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        esp_codec_dev_sample_info_t fs = {
+            .sample_rate = cases[i].sample_rate,
+            .channel = 2,
+            .bits_per_sample = 16,
+            .mclk_multiple = 256,
+        };
+        esp_codec_dev_i2s_req_t req = {.min_frame_bits = UINT16_MAX};
+        TEST_ESP_OK(no_mclk_codec->hw_base.get_i2s_req(&no_mclk_codec->hw_base, &fs,
+                                                       ESP_CODEC_DEV_TYPE_IN_OUT, &req));
+        TEST_ASSERT_EQUAL_UINT16(cases[i].expected_bits, req.min_frame_bits);
+    }
+    esp_codec_dev_sample_info_t fs_48k = {
+        .sample_rate = 48000,
+        .channel = 2,
+        .bits_per_sample = 16,
+        .mclk_multiple = 256,
+    };
+    esp_codec_dev_i2s_req_t invalid_req = {0};
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG,
+                      no_mclk_codec->hw_base.get_i2s_req(&no_mclk_codec->hw_base, &fs_48k,
+                                                         ESP_CODEC_DEV_TYPE_NONE, &invalid_req));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG,
+                      no_mclk_codec->hw_base.get_i2s_req(&no_mclk_codec->hw_base, &fs_48k,
+                                                         ESP_CODEC_DEV_TYPE_IN_OUT, NULL));
+    audio_codec_delete_codec_if(no_mclk_codec);
+
+    es8389_codec_cfg_t mclk_cfg = {
+        .ctrl_if = &ctrl.base,
+        .sys_cfg = {
+            .no_mclk = false,
+        },
+        .pa_cfg = {
+            .pa_pin = -1,
+        },
+    };
+    const audio_codec_if_t *mclk_codec = es8389_codec_new(&mclk_cfg);
+    TEST_ASSERT_NOT_NULL(mclk_codec);
+    esp_codec_dev_i2s_req_t req = {.min_frame_bits = UINT16_MAX};
+    TEST_ESP_OK(mclk_codec->hw_base.get_i2s_req(&mclk_codec->hw_base, &fs_48k,
+                                                ESP_CODEC_DEV_TYPE_IN_OUT, &req));
+    TEST_ASSERT_EQUAL_UINT16(0, req.min_frame_bits);
+    audio_codec_delete_codec_if(mclk_codec);
+}
+
+TEST_CASE("es8389 get_i2s_req requires 64fs only for high rate no_mclk", "[mock][bus_if][codec]")
+{
+    test_es8389_min_frame_bits_requires_64fs_for_high_rate_no_mclk();
+}
+
+static void test_es8311_min_frame_bits_and_64fs_pre_multi(void)
+{
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES8311_CODEC_DEFAULT_ADDR);
+    es8311_codec_cfg_t no_mclk_cfg = {
+        .ctrl_if = &ctrl.base,
+        .sys_cfg = {
+            .no_mclk = true,
+        },
+        .pa_cfg = {
+            .pa_pin = -1,
+        },
+    };
+    const audio_codec_if_t *no_mclk_codec = es8311_codec_new(&no_mclk_cfg);
+    TEST_ASSERT_NOT_NULL(no_mclk_codec);
+    TEST_ASSERT_NOT_NULL(no_mclk_codec->hw_base.get_i2s_req);
+
+    static const struct {
+        uint32_t  sample_rate;
+        uint16_t  expected_min_bits;
+    } cases[] = {
+        {8000, 64},
+        {11025, 64},
+        {12000, 64},
+        {16000, 64},
+        {22050, 0},
+        {24000, 0},
+        {32000, 0},
+        {44100, 0},
+        {48000, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        esp_codec_dev_sample_info_t fs = {
+            .sample_rate = cases[i].sample_rate,
+            .channel = 2,
+            .bits_per_sample = 16,
+            .mclk_multiple = 256,
+        };
+        esp_codec_dev_i2s_req_t req = {.min_frame_bits = UINT16_MAX};
+        TEST_ESP_OK(no_mclk_codec->hw_base.get_i2s_req(&no_mclk_codec->hw_base, &fs,
+                                                       ESP_CODEC_DEV_TYPE_IN_OUT, &req));
+        TEST_ASSERT_EQUAL_UINT16(cases[i].expected_min_bits, req.min_frame_bits);
+
+        /* Verify 64fs BCLK (<= 16 kHz) selects x4 (datmp = 2 -> REG02[4:3] = 2), and >= 22.05 kHz 32fs selects x8 (3) */
+        uint16_t test_frame_bits = cases[i].expected_min_bits ? cases[i].expected_min_bits : 32U;
+        uint8_t expected_datmp = (test_frame_bits == 64U) ? 2U : 3U;
+        esp_codec_dev_sys_clk_info_t clk_info = {
+            .sample_rate = cases[i].sample_rate,
+            .mclk_hz = cases[i].sample_rate * 256U,
+            .bclk_hz = cases[i].sample_rate * test_frame_bits,
+            .total_slot = 2,
+        };
+        TEST_ESP_OK(no_mclk_codec->hw_base.set_sysclk(&no_mclk_codec->hw_base, &clk_info));
+        TEST_ESP_OK(no_mclk_codec->hw_base.set_fs(&no_mclk_codec->hw_base, &fs, ESP_CODEC_DEV_TYPE_IN_OUT));
+        TEST_ASSERT_EQUAL_HEX8(expected_datmp << 3, ctrl.reg[0x02] & (0x03 << 3));
+    }
+    esp_codec_dev_sample_info_t fs_16k = {
+        .sample_rate = 16000,
+        .channel = 2,
+        .bits_per_sample = 16,
+        .mclk_multiple = 256,
+    };
+    esp_codec_dev_i2s_req_t invalid_req = {0};
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG,
+                      no_mclk_codec->hw_base.get_i2s_req(&no_mclk_codec->hw_base, &fs_16k,
+                                                         ESP_CODEC_DEV_TYPE_NONE, &invalid_req));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG,
+                      no_mclk_codec->hw_base.get_i2s_req(&no_mclk_codec->hw_base, &fs_16k,
+                                                         ESP_CODEC_DEV_TYPE_IN_OUT, NULL));
+    audio_codec_delete_codec_if(no_mclk_codec);
+
+    es8311_codec_cfg_t mclk_cfg = {
+        .ctrl_if = &ctrl.base,
+        .sys_cfg = {
+            .no_mclk = false,
+        },
+        .pa_cfg = {
+            .pa_pin = -1,
+        },
+    };
+    const audio_codec_if_t *mclk_codec = es8311_codec_new(&mclk_cfg);
+    TEST_ASSERT_NOT_NULL(mclk_codec);
+    esp_codec_dev_i2s_req_t req = {.min_frame_bits = UINT16_MAX};
+    TEST_ESP_OK(mclk_codec->hw_base.get_i2s_req(&mclk_codec->hw_base, &fs_16k,
+                                                ESP_CODEC_DEV_TYPE_IN_OUT, &req));
+    TEST_ASSERT_EQUAL_UINT16(0, req.min_frame_bits);
+    audio_codec_delete_codec_if(mclk_codec);
+}
+
+TEST_CASE("es8311 get_i2s_req requires 64fs in no_mclk mode", "[mock][bus_if][codec]")
+{
+    test_es8311_min_frame_bits_and_64fs_pre_multi();
+}
+
+static void test_es8311_no_mclk_uses_coeff_table_and_rejects_unsupported_bclk(void)
+{
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, ES8311_CODEC_DEFAULT_ADDR);
+    es8311_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+        .sys_cfg = {
+            .no_mclk = true,
+        },
+        .pa_cfg = {
+            .pa_pin = -1,
+        },
+    };
+    const audio_codec_if_t *codec_if = es8311_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec_if);
+
+    esp_codec_dev_sample_info_t fs = {
+        .sample_rate = 8000,
+        .channel = 2,
+        .bits_per_sample = 16,
+        .mclk_multiple = 256,
+    };
+
+    /* 8 kHz 128fs (1024 kHz) matches coeff_div[] with pre_div = 1, pre_multi = 2 (datmp = 1 -> 1 << 3) */
+    esp_codec_dev_sys_clk_info_t clk_128fs = {
+        .sample_rate = 8000,
+        .mclk_hz = 2048000,
+        .bclk_hz = 1024000,
+        .total_slot = 4,
+    };
+    TEST_ESP_OK(codec_if->hw_base.set_sysclk(&codec_if->hw_base, &clk_128fs));
+    TEST_ESP_OK(codec_if->hw_base.set_fs(&codec_if->hw_base, &fs, ESP_CODEC_DEV_TYPE_IN_OUT));
+    TEST_ASSERT_EQUAL_HEX8(((1U - 1U) << 5) | (1U << 3), ctrl.reg[0x02] & 0xF8U);
+
+    /* 8 kHz 80fs (640 kHz) has no coeff_div[] entry and returns ESP_CODEC_DEV_NOT_SUPPORT */
+    esp_codec_dev_sys_clk_info_t clk_80fs = {
+        .sample_rate = 8000,
+        .mclk_hz = 2048000,
+        .bclk_hz = 640000,
+        .total_slot = 4,
+    };
+    TEST_ESP_OK(codec_if->hw_base.set_sysclk(&codec_if->hw_base, &clk_80fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_SUPPORT,
+                      codec_if->hw_base.set_fs(&codec_if->hw_base, &fs, ESP_CODEC_DEV_TYPE_IN_OUT));
+
+    audio_codec_delete_codec_if(codec_if);
+}
+
+TEST_CASE("es8311 no_mclk uses coeff table and rejects unsupported bclk", "[mock][bus_if][codec]")
+{
+    test_es8311_no_mclk_uses_coeff_table_and_rejects_unsupported_bclk();
+}
+
 TEST_CASE("data if map query registration is directional", "[mock][bus_if]")
 {
     test_data_if_map_query_registration_and_unregistration_is_directional();

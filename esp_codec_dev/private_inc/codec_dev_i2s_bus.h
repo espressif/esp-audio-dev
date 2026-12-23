@@ -47,6 +47,7 @@ typedef struct {
     esp_codec_dev_i2s_mode_t         mode;         /*!< I2S mode used to generate candidates */
     esp_codec_dev_type_t             dev_type;     /*!< Stream direction */
     esp_codec_dev_sample_info_t      sample_info;  /*!< Normalized application sample request */
+    esp_codec_dev_i2s_req_t          i2s_req;      /*!< Optional I2S bus requirements requested by codec */
     const esp_codec_dev_map_query_t *map_query;    /*!< Optional device map query */
 } codec_dev_i2s_request_t;
 

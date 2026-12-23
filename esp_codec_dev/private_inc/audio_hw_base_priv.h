@@ -201,6 +201,26 @@ int audio_hw_set_adc_label(const audio_hw_base_t *h, const char *label);
  */
 int audio_hw_get_mclk_multiple(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs, int *mclk_multiple);
 
+/**
+ * @brief  Get I2S bus requirements from the codec
+ *
+ *         Optional. Allows a codec (e.g. ES8389 in high-rate no_mclk mode) to declare
+ *         I2S bus constraints (such as minimum total frame width) before the I2S bus
+ *         planner commits slot widths.
+ *
+ * @param[in]   h         Codec hardware base
+ * @param[in]   fs        Sample information to inspect
+ * @param[in]   dev_type  Target direction(s) (IN, OUT, or IN_OUT)
+ * @param[out]  req       Zero-initialized buffer filled with the codec's I2S requirements
+ *
+ * @return
+ *       - ESP_CODEC_DEV_OK           Requirements written to @p req
+ *       - ESP_CODEC_DEV_INVALID_ARG  h, fs, req is NULL, or dev_type has no direction bit
+ *       - ESP_CODEC_DEV_NOT_SUPPORT  The codec does not implement `get_i2s_req` or rejects @p fs
+ */
+int audio_hw_get_i2s_req(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs,
+                         esp_codec_dev_type_t dev_type, esp_codec_dev_i2s_req_t *req);
+
 #ifdef __cplusplus
 }
 #endif  /* __cplusplus */

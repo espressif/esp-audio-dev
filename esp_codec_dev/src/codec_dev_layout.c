@@ -760,6 +760,10 @@ int codec_dev_layout_reconfigure_hw(codec_dev_t *dev, const esp_codec_dev_channe
         data_if_disabled = true;
     }
     /* Logical open: configure and enable bus clocks before configuring and enabling the codec */
+    ret = codec_dev_apply_i2s_req(dev, &new_fs);
+    if (ret != ESP_CODEC_DEV_OK) {
+        goto reconfig_rollback;
+    }
     if (data_if->set_fmt) {
         ret = data_if->set_fmt(data_if, dev->dev_caps, &new_fs);
         if (ret != ESP_CODEC_DEV_OK) {
@@ -834,6 +838,7 @@ reconfig_rollback:
     /* Restore is best effort: the request already failed, so the return value is `ret` either way.
        Track the bus only to avoid programming the codec on a bus that stayed broken. */
     bool bus_restored = true;
+    (void)codec_dev_apply_i2s_req(dev, &old_fs);
     if (data_if->set_fmt) {
         int fmt_ret = data_if->set_fmt(data_if, dev->dev_caps, &old_fs);
         if (fmt_ret != ESP_CODEC_DEV_OK) {

@@ -1009,6 +1009,190 @@ static void test_case_es8389_no_mclk_4ch_16bit_sample_rates(void)
     ut_clr_i2s_mode();
 }
 
+static int count_s16_full_scale_spikes(const int16_t *pcm, int total_samples, int threshold)
+{
+    int spikes = 0;
+    for (int i = 0; i < total_samples; i++) {
+        int v = pcm[i] >= 0 ? pcm[i] : -pcm[i];
+        if (v >= threshold) {
+            spikes++;
+        }
+    }
+    return spikes;
+}
+
+static void test_case_es8389_no_mclk_2ch_16bit_sample_rates(void)
+{
+    static const uint32_t sample_rates[] = {8000, 16000, 24000, 44100, 48000};
+
+    for (size_t idx = 0; idx < sizeof(sample_rates) / sizeof(sample_rates[0]); idx++) {
+        uint32_t rate = sample_rates[idx];
+        uint8_t expected_slot_bit = (rate >= 44100) ? 32 : 16;
+        uint16_t expected_frame_bits = (uint16_t)(2 * expected_slot_bit);
+        ESP_LOGI(TAG, "Testing ES8389 no_mclk 2ch 16-bit (XTAL) at %" PRIu32 " Hz (expect %u-bit frame)",
+                 rate, expected_frame_bits);
+
+        /* 1. Single-direction RX */
+        ut_set_i2s_mode(I2S_COMM_MODE_NONE, I2S_COMM_MODE_TDM);
+        TEST_ESP_OK(ut_i2c_init(0, (codec_i2c_pin_t *)&s_es8389_i2c_pin));
+        TEST_ESP_OK(ut_i2s_init(0, (codec_i2s_pin_t *)&s_es8389_i2s_pin, APP_I2S_CLK_SRC_RX_DEFAULT));
+
+        audio_codec_i2s_cfg_t rx_i2s_cfg = {
+            .rx_handle = ut_i2s_get_rx_handle(0),
+            .tx_handle = NULL,
+            .clk_src = APP_I2S_CLK_SRC_RX_DEFAULT,
+        };
+        const audio_codec_data_if_t *rx_data_if = audio_codec_new_i2s_data(&rx_i2s_cfg);
+        TEST_ASSERT_NOT_NULL(rx_data_if);
+        audio_codec_i2c_cfg_t i2c_cfg = {
+            .addr = ES8389_CODEC_DEFAULT_ADDR,
+            .bus_handle = ut_i2c_get_bus_handle(),
+            .clock_speed_hz = ES8389_TEST_BOARD_I2C_SCL_SPEED_HZ,
+        };
+        const audio_codec_ctrl_if_t *ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
+        TEST_ASSERT_NOT_NULL(ctrl_if);
+        const audio_codec_gpio_if_t *gpio_if = audio_codec_new_gpio();
+        TEST_ASSERT_NOT_NULL(gpio_if);
+
+        es8389_codec_cfg_t es8389_cfg = {
+            .ctrl_if = ctrl_if,
+            .gpio_if = gpio_if,
+            .sys_cfg = {.is_master = false, .no_mclk = true},
+            .dac_cfg = {.ref_enable = false},
+            .pa_cfg = {.pa_pin = -1},
+        };
+        const audio_codec_if_t *codec_if = es8389_codec_new(&es8389_cfg);
+        TEST_ASSERT_NOT_NULL(codec_if);
+
+        esp_codec_dev_cfg_t dev_cfg = {.codec_if = codec_if, .data_if = rx_data_if, .dev_type = ESP_CODEC_DEV_TYPE_IN};
+        esp_codec_dev_handle_t record_dev = esp_codec_dev_new(&dev_cfg);
+        TEST_ASSERT_NOT_NULL(record_dev);
+        TEST_ESP_OK(esp_codec_dev_set_in_gain(record_dev, TEST_CODEC_BOARD_IN_GAIN));
+
+        esp_codec_dev_sample_info_t fs = {
+            .sample_rate = rate,
+            .channel = 2,
+            .bits_per_sample = 16,
+            .channel_mask = 0x03,
+            .mclk_multiple = 256,
+        };
+        TEST_ESP_OK(esp_codec_dev_open(record_dev, &fs));
+        esp_codec_dev_bus_info_t rx_bus = {0};
+        TEST_ESP_OK(rx_data_if->get_bus_info(rx_data_if, ESP_CODEC_DEV_TYPE_IN, &rx_bus));
+        TEST_ASSERT_EQUAL_UINT32(rate, rx_bus.sample_rate);
+        TEST_ASSERT_EQUAL_UINT8(2, rx_bus.total_slot);
+        TEST_ASSERT_EQUAL_UINT8(expected_slot_bit, rx_bus.slot_bit);
+        TEST_ASSERT_EQUAL_UINT8(16, rx_bus.data_bit);
+        TEST_ASSERT_EQUAL_UINT16(expected_frame_bits, rx_bus.total_frame_bits);
+
+        const int chunk_frames = (int)(rate / 20);
+        const int num_chunks = 40;  /* 2.0 s (500 ms warmup + 1500 ms capture) */
+        const int chunk_bytes = chunk_frames * 2 * (int)sizeof(int16_t);
+        const int total_bytes = num_chunks * chunk_bytes;
+        uint8_t *record_buf = alloc_es8389_record_buf(total_bytes);
+        TEST_ASSERT_NOT_NULL(record_buf);
+        for (int c = 0; c < num_chunks; c++) {
+            TEST_ESP_OK(esp_codec_dev_read(record_dev, record_buf + c * chunk_bytes, chunk_bytes));
+        }
+        analyze_es8389_recorded_pcm(record_buf, total_bytes, chunk_bytes, (int)rate, 2, 16);
+        int warmup_bytes = (int)(rate * ES8389_RECORD_WARMUP_MS / 1000) * 2 * (int)sizeof(int16_t);
+        int rx_spikes = count_s16_full_scale_spikes((const int16_t *)(record_buf + warmup_bytes),
+                                                    (total_bytes - warmup_bytes) / (int)sizeof(int16_t), 30000);
+        TEST_ASSERT_EQUAL_INT(0, rx_spikes);
+        free(record_buf);
+
+        TEST_ESP_OK(esp_codec_dev_close(record_dev));
+        esp_codec_dev_delete(record_dev);
+        audio_codec_delete_codec_if(codec_if);
+        audio_codec_delete_ctrl_if(ctrl_if);
+        audio_codec_delete_gpio_if(gpio_if);
+        audio_codec_delete_data_if(rx_data_if);
+        ut_i2c_deinit(0);
+        TEST_ESP_OK(ut_i2s_deinit(0));
+        ut_clr_i2s_mode();
+
+        /* 2. Full-duplex 2ch 16-bit TX + RX on XTAL */
+        ut_set_i2s_mode(I2S_COMM_MODE_TDM, I2S_COMM_MODE_TDM);
+        TEST_ESP_OK(ut_i2c_init(0, (codec_i2c_pin_t *)&s_es8389_i2c_pin));
+        TEST_ESP_OK(ut_i2s_init(0, (codec_i2s_pin_t *)&s_es8389_i2s_pin, APP_I2S_CLK_SRC_RX_DEFAULT));
+
+        audio_codec_i2s_cfg_t dup_i2s_cfg = {
+            .rx_handle = ut_i2s_get_rx_handle(0),
+            .tx_handle = ut_i2s_get_tx_handle(0),
+            .clk_src = APP_I2S_CLK_SRC_RX_DEFAULT,
+        };
+        const audio_codec_data_if_t *dup_data_if = audio_codec_new_i2s_data(&dup_i2s_cfg);
+        TEST_ASSERT_NOT_NULL(dup_data_if);
+        i2c_cfg.bus_handle = ut_i2c_get_bus_handle();
+        ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
+        TEST_ASSERT_NOT_NULL(ctrl_if);
+        gpio_if = audio_codec_new_gpio();
+        TEST_ASSERT_NOT_NULL(gpio_if);
+
+        es8389_cfg.ctrl_if = ctrl_if;
+        es8389_cfg.gpio_if = gpio_if;
+        es8389_cfg.pa_cfg.pa_pin = ES8389_TEST_BOARD_PA;
+        es8389_cfg.pa_cfg.pa_active_low = false;
+        es8389_cfg.pa_cfg.hw_gain.pa_voltage = 5.0f;
+        es8389_cfg.pa_cfg.hw_gain.codec_dac_voltage = 3.3f;
+        es8389_cfg.pa_cfg.hw_gain.pa_gain = 0.0f;
+        codec_if = es8389_codec_new(&es8389_cfg);
+        TEST_ASSERT_NOT_NULL(codec_if);
+
+        dev_cfg.codec_if = codec_if;
+        dev_cfg.data_if = dup_data_if;
+        dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_OUT;
+        esp_codec_dev_handle_t play_dev = esp_codec_dev_new(&dev_cfg);
+        TEST_ASSERT_NOT_NULL(play_dev);
+        dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN;
+        record_dev = esp_codec_dev_new(&dev_cfg);
+        TEST_ASSERT_NOT_NULL(record_dev);
+        TEST_ESP_OK(esp_codec_dev_set_out_vol(play_dev, 75));
+        TEST_ESP_OK(esp_codec_dev_set_in_gain(record_dev, TEST_CODEC_BOARD_IN_GAIN));
+
+        TEST_ESP_OK(esp_codec_dev_open(play_dev, &fs));
+        TEST_ESP_OK(esp_codec_dev_open(record_dev, &fs));
+        esp_codec_dev_bus_info_t tx_bus = {0};
+        TEST_ESP_OK(dup_data_if->get_bus_info(dup_data_if, ESP_CODEC_DEV_TYPE_OUT, &tx_bus));
+        TEST_ESP_OK(dup_data_if->get_bus_info(dup_data_if, ESP_CODEC_DEV_TYPE_IN, &rx_bus));
+        TEST_ASSERT_EQUAL_UINT8(2, tx_bus.total_slot);
+        TEST_ASSERT_EQUAL_UINT8(expected_slot_bit, tx_bus.slot_bit);
+        TEST_ASSERT_EQUAL_UINT16(expected_frame_bits, tx_bus.total_frame_bits);
+        TEST_ASSERT_EQUAL_UINT8(2, rx_bus.total_slot);
+        TEST_ASSERT_EQUAL_UINT8(expected_slot_bit, rx_bus.slot_bit);
+        TEST_ASSERT_EQUAL_UINT16(expected_frame_bits, rx_bus.total_frame_bits);
+
+        int16_t *play_buf = (int16_t *)malloc(chunk_bytes);
+        TEST_ASSERT_NOT_NULL(play_buf);
+        record_buf = alloc_es8389_record_buf(total_bytes);
+        TEST_ASSERT_NOT_NULL(record_buf);
+        int tone_offset = 0;
+        for (int c = 0; c < num_chunks; c++) {
+            fill_es8389_dual_tone_stereo(play_buf, chunk_frames, rate, &tone_offset);
+            TEST_ESP_OK(esp_codec_dev_write(play_dev, play_buf, chunk_bytes));
+            TEST_ESP_OK(esp_codec_dev_read(record_dev, record_buf + c * chunk_bytes, chunk_bytes));
+        }
+        analyze_es8389_recorded_pcm(record_buf, total_bytes, chunk_bytes, (int)rate, 2, 16);
+        int dup_spikes = count_s16_full_scale_spikes((const int16_t *)(record_buf + warmup_bytes),
+                                                     (total_bytes - warmup_bytes) / (int)sizeof(int16_t), 30000);
+        TEST_ASSERT_EQUAL_INT(0, dup_spikes);
+        free(play_buf);
+        free(record_buf);
+
+        TEST_ESP_OK(esp_codec_dev_close(record_dev));
+        TEST_ESP_OK(esp_codec_dev_close(play_dev));
+        esp_codec_dev_delete(record_dev);
+        esp_codec_dev_delete(play_dev);
+        audio_codec_delete_codec_if(codec_if);
+        audio_codec_delete_ctrl_if(ctrl_if);
+        audio_codec_delete_gpio_if(gpio_if);
+        audio_codec_delete_data_if(dup_data_if);
+        ut_i2c_deinit(0);
+        TEST_ESP_OK(ut_i2s_deinit(0));
+        ut_clr_i2s_mode();
+    }
+}
+
 TEST_CASE("es8389 separate play record play with isolated interfaces", "[es8389][duplex]")
 {
     test_case_es8389_separate_play_record_play_with_isolated_interfaces();
@@ -1032,5 +1216,10 @@ TEST_CASE("ES8389 DAC reference loopback capture (custom pins)", "[es8389][loopb
 TEST_CASE("ES8389 no_mclk 4ch 16bit sample rates (custom pins)", "[es8389][duplex]")
 {
     test_case_es8389_no_mclk_4ch_16bit_sample_rates();
+}
+
+TEST_CASE("ES8389 no_mclk 2ch 16bit sample rates (custom pins)", "[es8389][duplex]")
+{
+    test_case_es8389_no_mclk_2ch_16bit_sample_rates();
 }
 #endif  /* CONFIG_CODEC_ES8389_SUPPORT */

@@ -5,6 +5,8 @@
  * See LICENSE file for details.
  */
 
+#include <string.h>
+
 #include "esp_check.h"
 
 #include "audio_hw_base_priv.h"
@@ -108,4 +110,17 @@ int audio_hw_get_mclk_multiple(const audio_hw_base_t *h, const esp_codec_dev_sam
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     return h->get_mclk_multiple(h, fs, mclk_multiple);
+}
+
+int audio_hw_get_i2s_req(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs,
+                         esp_codec_dev_type_t dev_type, esp_codec_dev_i2s_req_t *req)
+{
+    ESP_RETURN_ON_FALSE(h && fs && req && ((dev_type & ESP_CODEC_DEV_TYPE_IN_OUT) != 0),
+                        ESP_CODEC_DEV_INVALID_ARG, TAG,
+                        "Get I2S request failed: invalid argument");
+    memset(req, 0, sizeof(*req));
+    if (h->get_i2s_req == NULL) {
+        return ESP_CODEC_DEV_NOT_SUPPORT;
+    }
+    return h->get_i2s_req(h, fs, dev_type, req);
 }

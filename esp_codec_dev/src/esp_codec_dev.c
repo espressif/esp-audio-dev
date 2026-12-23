@@ -119,6 +119,52 @@ static float _get_vol_db(esp_codec_dev_vol_curve_t *curve, int vol)
     return -96.0;
 }
 
+static int codec_dev_query_and_validate_bus(const codec_dev_t *dev,
+                                            esp_codec_dev_bus_info_t *out_bus,
+                                            bool *out_has_bus)
+{
+    *out_has_bus = false;
+    if (dev->data_if == NULL || dev->data_if->get_bus_info == NULL) {
+        /* Backends without bus-geometry query cannot verify min_frame_bits;
+           keep legacy compatibility and let the codec fall back on its own. */
+        return ESP_CODEC_DEV_OK;
+    }
+    esp_codec_dev_type_t dir = dev->output_opened ? ESP_CODEC_DEV_TYPE_OUT : ESP_CODEC_DEV_TYPE_IN;
+    esp_codec_dev_bus_info_t bus = {0};
+    int ret = dev->data_if->get_bus_info(dev->data_if, dir, &bus);
+    if (ret == ESP_CODEC_DEV_WRONG_STATE || ret == ESP_CODEC_DEV_NOT_SUPPORT) {
+        /* Modes without a committed STD/TDM bus (e.g. PDM) fall back to codec defaults. */
+        return ESP_CODEC_DEV_OK;
+    }
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;  /* get_bus_info already logged */
+    }
+    if (bus.sample_rate == 0 || bus.total_slot == 0 || bus.slot_bit == 0 ||
+        bus.total_frame_bits != (uint16_t)(bus.total_slot * bus.slot_bit)) {
+        ESP_LOGE(TAG, "Apply codec sysclk failed: invalid committed bus");
+        return ESP_CODEC_DEV_NOT_SUPPORT;
+    }
+    if (dev->i2s_req.min_frame_bits > 0 && bus.total_frame_bits < dev->i2s_req.min_frame_bits) {
+        ESP_LOGE(TAG, "Committed bus frame %u is narrower than codec min %u",
+                 (unsigned)bus.total_frame_bits, (unsigned)dev->i2s_req.min_frame_bits);
+        return ESP_CODEC_DEV_NOT_SUPPORT;
+    }
+    *out_bus = bus;
+    *out_has_bus = true;
+    return ESP_CODEC_DEV_OK;
+}
+
+static void codec_dev_clear_i2s_req(codec_dev_t *dev)
+{
+    if (dev != NULL) {
+        memset(&dev->i2s_req, 0, sizeof(dev->i2s_req));
+        if (dev->data_if != NULL) {
+            esp_codec_dev_i2s_req_t clear_req = {0};
+            (void)codec_dev_i2s_set_req(dev->data_if, dev->dev_caps, &clear_req, NULL);
+        }
+    }
+}
+
 bool codec_dev_verify_fs_para(codec_dev_t *dev, esp_codec_dev_sample_info_t *fs)
 {
     if (fs == NULL) {
@@ -171,29 +217,21 @@ int codec_dev_apply_sysclk(codec_dev_t *dev)
     if (dev == NULL || dev->codec_if == NULL) {
         return ESP_CODEC_DEV_OK;
     }
-    if (dev->codec_if->hw_base.set_sysclk == NULL) {
+    bool has_sysclk = dev->codec_if->hw_base.set_sysclk != NULL;
+    if (has_sysclk) {
+        int ret = audio_hw_set_sysclk(&dev->codec_if->hw_base, NULL);
+        if (ret != ESP_CODEC_DEV_OK) {
+            return ret;  /* helper already logged */
+        }
+    }
+    if (!has_sysclk && dev->i2s_req.min_frame_bits == 0) {
         return ESP_CODEC_DEV_OK;
     }
-    int ret = audio_hw_set_sysclk(&dev->codec_if->hw_base, NULL);
-    if (ret != ESP_CODEC_DEV_OK) {
-        return ret;  /* helper already logged */
-    }
-    if (dev->data_if == NULL || dev->data_if->get_bus_info == NULL) {
-        return ESP_CODEC_DEV_OK;
-    }
-    esp_codec_dev_type_t dir = dev->output_opened ? ESP_CODEC_DEV_TYPE_OUT : ESP_CODEC_DEV_TYPE_IN;
     esp_codec_dev_bus_info_t bus = {0};
-    ret = dev->data_if->get_bus_info(dev->data_if, dir, &bus);
-    if (ret == ESP_CODEC_DEV_WRONG_STATE || ret == ESP_CODEC_DEV_NOT_SUPPORT) {
-        return ESP_CODEC_DEV_OK;
-    }
-    if (ret != ESP_CODEC_DEV_OK) {
-        return ret;  /* get_bus_info already logged */
-    }
-    if (bus.sample_rate == 0 || bus.total_slot == 0 || bus.slot_bit == 0 ||
-        bus.total_frame_bits != (uint16_t)(bus.total_slot * bus.slot_bit)) {
-        ESP_LOGE(TAG, "Apply codec sysclk failed: invalid committed bus");
-        return ESP_CODEC_DEV_NOT_SUPPORT;
+    bool has_bus = false;
+    int ret = codec_dev_query_and_validate_bus(dev, &bus, &has_bus);
+    if (ret != ESP_CODEC_DEV_OK || !has_bus || !has_sysclk) {
+        return ret;
     }
     const esp_codec_dev_sys_clk_info_t clk_info = {
         .sample_rate = bus.sample_rate,
@@ -202,6 +240,28 @@ int codec_dev_apply_sysclk(codec_dev_t *dev)
         .total_slot = bus.total_slot,
     };
     return audio_hw_set_sysclk(&dev->codec_if->hw_base, &clk_info);
+}
+
+int codec_dev_apply_i2s_req(codec_dev_t *dev, const esp_codec_dev_sample_info_t *fs)
+{
+    if (dev == NULL || dev->data_if == NULL) {
+        return ESP_CODEC_DEV_OK;
+    }
+    memset(&dev->i2s_req, 0, sizeof(dev->i2s_req));
+    esp_codec_dev_i2s_req_t req = {0};
+    if (dev->codec_if != NULL && fs != NULL) {
+        int ret = audio_hw_get_i2s_req(&dev->codec_if->hw_base, fs, dev->dev_caps, &req);
+        if (ret != ESP_CODEC_DEV_OK && ret != ESP_CODEC_DEV_NOT_SUPPORT) {
+            return ret;
+        }
+    }
+    esp_codec_dev_i2s_req_t applied_req = {0};
+    int ret = codec_dev_i2s_set_req(dev->data_if, dev->dev_caps, &req, &applied_req);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
+    dev->i2s_req = applied_req;
+    return ESP_CODEC_DEV_OK;
 }
 
 int codec_dev_apply_vol_mute(codec_dev_t *dev)
@@ -364,6 +424,10 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
             sw_vol_opened = true;
         }
     }
+    ret = codec_dev_apply_i2s_req(dev, &verified_fs);
+    if (ret != ESP_CODEC_DEV_OK) {
+        goto open_cleanup;
+    }
     if (data_if->set_fmt) {
         esp_codec_dev_sample_info_t data_fs = verified_fs;
         ret = data_if->set_fmt(data_if, dev->dev_caps, &data_fs);
@@ -449,6 +513,7 @@ open_cleanup:
     }
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_OUT);
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_IN);
+    codec_dev_clear_i2s_req(dev);
     dev->input_opened = false;
     dev->output_opened = false;
     dev->set_map.value = 0;
@@ -1190,6 +1255,7 @@ int esp_codec_dev_close(esp_codec_dev_handle_t handle)
     }
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_OUT);
     codec_dev_layout_clear_map_query(dev, ESP_CODEC_DEV_TYPE_IN);
+    codec_dev_clear_i2s_req(dev);
     if (dev->sw_vol && dev->sw_vol->close) {
         int op_ret = dev->sw_vol->close(dev->sw_vol);
         if (op_ret != ESP_CODEC_DEV_OK && ret == ESP_CODEC_DEV_OK) {

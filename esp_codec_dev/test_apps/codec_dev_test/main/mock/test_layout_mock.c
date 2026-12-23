@@ -46,6 +46,7 @@ typedef struct {
     int                                    set_sysclk_call_count;
     int                                    set_sysclk_apply_count;
     int                                    set_sysclk_ret;
+    uint16_t                               min_frame_bits;
     audio_hw_adc_if_t                      adc_if;
     int                                    adc_enable_true_count;
     int                                    adc_enable_false_count;
@@ -196,6 +197,18 @@ static int test_layout_codec_get_mclk_multiple(const audio_hw_base_t *h, const e
     (void)fs;
     *mclk_multiple = codec->mclk_multiple;
     return codec->get_mclk_multiple_ret;
+}
+
+static int test_layout_codec_get_i2s_req(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs,
+                                         esp_codec_dev_type_t dev_type, esp_codec_dev_i2s_req_t *req)
+{
+    const test_layout_codec_if_t *codec = (const test_layout_codec_if_t *)h;
+    (void)fs;
+    if (codec == NULL || req == NULL || (dev_type & ESP_CODEC_DEV_TYPE_IN_OUT) == 0) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    req->min_frame_bits = codec->min_frame_bits;
+    return ESP_CODEC_DEV_OK;
 }
 
 static int test_layout_codec_adc_enable(const audio_codec_if_t *h, bool enable)
@@ -484,6 +497,7 @@ static void test_layout_init_codec(test_layout_codec_if_t *codec, const esp_code
     codec->base.hw_base.is_open = test_layout_codec_is_open;
     codec->base.hw_base.set_fs = test_layout_codec_set_fs;
     codec->base.hw_base.set_sysclk = test_layout_codec_set_sysclk;
+    codec->base.hw_base.get_i2s_req = test_layout_codec_get_i2s_req;
     codec->base.hw_base.get_order_list = test_layout_codec_get_order_list;
     codec->base.hw_base.get_adc_label = test_layout_codec_get_adc_label;
     codec->base.hw_base.set_adc_label = test_layout_codec_set_adc_label;
@@ -2039,7 +2053,63 @@ TEST_CASE("set_adc_label missing callback and driver failure", "[mock][layout][a
     test_set_adc_label_missing_callback_and_driver_failure();
 }
 
+static void test_layout_open_rejects_narrow_custom_data_bus_and_accepts_64fs(void)
+{
+    esp_codec_dev_sample_info_t fs = {
+        .sample_rate = 48000,
+        .channel = 2,
+        .bits_per_sample = 16,
+        .mclk_multiple = 256,
+    };
+    test_layout_codec_if_t codec = {0};
+    test_layout_data_if_t data_if = {0};
+    test_layout_init_codec(&codec, NULL, 0, NULL);
+    codec.min_frame_bits = 64;
+    test_layout_init_data(&data_if, &fs);
+    data_if.out_bus = test_layout_make_bus(ESP_CODEC_DEV_I2S_MODE_STD_PHILIPS, 48000, 256, 2, 16, 16, 0x03);
+
+    esp_codec_dev_cfg_t dev_cfg = {
+        .codec_if = &codec.base,
+        .data_if = &data_if.base,
+        .dev_type = ESP_CODEC_DEV_TYPE_OUT,
+    };
+    esp_codec_dev_handle_t dev = esp_codec_dev_new(&dev_cfg);
+    TEST_ASSERT_NOT_NULL(dev);
+
+    /* Custom data_if leaving 32fs committed must be rejected before set_fs */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_SUPPORT, esp_codec_dev_open(dev, &fs));
+    TEST_ASSERT_EQUAL_INT(0, codec.set_sysclk_apply_count);
+    TEST_ASSERT_EQUAL_INT(0, codec.set_fs_call_count);
+    TEST_ASSERT_EQUAL_INT(2, data_if.enable_call_count);
+    TEST_ASSERT_FALSE(data_if.last_enable_state);
+
+    /* Reject narrow custom bus even when codec does not implement set_sysclk */
+    codec.base.hw_base.set_sysclk = NULL;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_SUPPORT, esp_codec_dev_open(dev, &fs));
+    TEST_ASSERT_EQUAL_INT(0, codec.set_fs_call_count);
+    codec.base.hw_base.set_sysclk = test_layout_codec_set_sysclk;
+
+    /* When custom data_if commits 64fs, open succeeds and passes 64fs BCLK */
+    data_if.out_bus = test_layout_make_bus(ESP_CODEC_DEV_I2S_MODE_STD_PHILIPS, 48000, 256, 2, 32, 16, 0x03);
+    TEST_ESP_OK(esp_codec_dev_open(dev, &fs));
+    TEST_ASSERT_EQUAL_INT(1, codec.set_sysclk_apply_count);
+    TEST_ASSERT_EQUAL_UINT32(48000U * 64U, codec.last_clk_info.bclk_hz);
+    TEST_ASSERT_EQUAL_INT(1, codec.set_fs_call_count);
+    TEST_ESP_OK(esp_codec_dev_close(dev));
+
+    /* Backends without committed STD/TDM bus info (e.g. PDM) stay compatible */
+    data_if.get_bus_info_ret = ESP_CODEC_DEV_NOT_SUPPORT;
+    TEST_ESP_OK(esp_codec_dev_open(dev, &fs));
+    TEST_ESP_OK(esp_codec_dev_close(dev));
+    esp_codec_dev_delete(dev);
+}
+
 TEST_CASE("set_adc_label clears layout maps only on success", "[mock][layout][adc_label]")
 {
     test_set_adc_label_clears_layout_maps_only_on_success();
+}
+
+TEST_CASE("layout open validates min_frame_bits for custom data interface", "[mock][layout]")
+{
+    test_layout_open_rejects_narrow_custom_data_bus_and_accepts_64fs();
 }

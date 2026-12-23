@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "soc/soc_caps.h"
 
 #include "codec_dev_i2s_bus.h"
 #include "codec_dev_map.h"
@@ -38,6 +39,7 @@ typedef struct {
  */
 typedef struct {
     uint16_t                   target_total_frame_bits;  /*!< Total frame bits the peer has to match */
+    uint8_t                    target_slot_bit;          /*!< Optional slot bit width to match when > 0 */
     codec_dev_i2s_candidate_t *out;                      /*!< Destination for the matching candidate */
     bool                       found;                    /*!< True once out holds a candidate */
 } codec_dev_bus_total_frame_match_ctx_t;
@@ -49,7 +51,7 @@ typedef struct {
     const codec_dev_i2s_request_t *rx_request;    /*!< Peer request re-iterated per TX candidate */
     codec_dev_i2s_candidate_t     *tx_candidate;  /*!< Destination for the selected TX candidate */
     codec_dev_i2s_candidate_t     *rx_candidate;  /*!< Destination for the selected RX candidate */
-    bool                           found;         /*!< True once outputs hold a common total_frame_bits */
+    bool                           found;         /*!< True once outputs hold an exact slot-width match */
 } codec_dev_bus_duplex_match_ctx_t;
 
 static const char *TAG = "ADEV_BUS";
@@ -168,6 +170,41 @@ static int codec_dev_bus_fill_candidate(codec_dev_i2s_candidate_t *candidate,
     return ESP_CODEC_DEV_OK;
 }
 
+static int codec_dev_bus_fill_and_emit_candidate(codec_dev_bus_emit_ctx_t *emit,
+                                                 const codec_dev_i2s_request_t *request,
+                                                 uint8_t total_slot,
+                                                 uint8_t slot_bit,
+                                                 uint8_t data_bit,
+                                                 uint16_t slot_mask,
+                                                 const esp_codec_dev_channel_map_t *mapping)
+{
+    codec_dev_i2s_candidate_t candidate = {0};
+    int ret = codec_dev_bus_fill_candidate(&candidate, request, total_slot, slot_bit,
+                                           data_bit, slot_mask, mapping);
+    if (ret != ESP_CODEC_DEV_OK) {
+        /* codec_dev_bus_fill_candidate already logged */
+        return ret;
+    }
+    ret = codec_dev_bus_emit_candidate(emit, &candidate);
+    if (ret != ESP_CODEC_DEV_OK) {
+        ESP_LOGW(TAG, "Emit candidate: visitor failed, ret=%d", ret);
+    }
+    return ret;
+}
+
+static uint8_t codec_dev_bus_select_widened_tdm_slot_bit(uint8_t total_slot, uint8_t data_bit,
+                                                         uint16_t min_frame_bits)
+{
+    for (size_t i = 0; i < sizeof(s_legal_slot_bits); i++) {
+        uint8_t slot_bit = s_legal_slot_bits[i];
+        uint16_t widened_frame_bits = (uint16_t)(total_slot * slot_bit);
+        if (slot_bit >= data_bit && widened_frame_bits >= min_frame_bits) {
+            return slot_bit;
+        }
+    }
+    return 0;
+}
+
 static int codec_dev_bus_query_mapping(const codec_dev_i2s_request_t *request,
                                        uint8_t total_slot,
                                        esp_codec_dev_channel_map_t *mapping)
@@ -209,7 +246,10 @@ static int codec_dev_bus_get_original_logical_selection(const codec_dev_i2s_requ
 static int codec_dev_bus_generate_std_candidates(const codec_dev_i2s_request_t *request,
                                                  codec_dev_bus_emit_ctx_t *emit)
 {
-    uint16_t min_frame_bits = (uint16_t)(request->sample_info.channel * request->sample_info.bits_per_sample);
+    uint16_t payload_frame_bits = (uint16_t)(request->sample_info.channel * request->sample_info.bits_per_sample);
+    uint16_t required_frame_bits = (payload_frame_bits > request->i2s_req.min_frame_bits)
+                                       ? payload_frame_bits
+                                       : request->i2s_req.min_frame_bits;
     uint16_t slot_mask = 0;
     if (request->sample_info.channel > 2) {
         slot_mask = 0x03;
@@ -222,11 +262,11 @@ static int codec_dev_bus_generate_std_candidates(const codec_dev_i2s_request_t *
     // each slot. The data width then has to fill the pair exactly, and still be a width the hardware
     // accepts, otherwise the frame silently transfers only part of every slot.
     if (request->sample_info.channel > CODEC_DEV_I2S_STD_TOTAL_SLOT) {
-        if ((min_frame_bits % CODEC_DEV_I2S_STD_TOTAL_SLOT) != 0) {
-            ESP_LOGW(TAG, "Generate STD candidates: frame width %u cannot use two slots", (unsigned)min_frame_bits);
+        if ((payload_frame_bits % CODEC_DEV_I2S_STD_TOTAL_SLOT) != 0) {
+            ESP_LOGW(TAG, "Generate STD candidates: frame width %u cannot use two slots", (unsigned)payload_frame_bits);
             return ESP_CODEC_DEV_NOT_SUPPORT;
         }
-        data_bit = (uint8_t)(min_frame_bits / CODEC_DEV_I2S_STD_TOTAL_SLOT);
+        data_bit = (uint8_t)(payload_frame_bits / CODEC_DEV_I2S_STD_TOTAL_SLOT);
         if (codec_dev_i2s_is_legal_slot_bit(data_bit) == false) {
             ESP_LOGW(TAG, "Generate STD candidates: packed data width %u is unsupported", (unsigned)data_bit);
             return ESP_CODEC_DEV_NOT_SUPPORT;
@@ -235,21 +275,22 @@ static int codec_dev_bus_generate_std_candidates(const codec_dev_i2s_request_t *
 
     for (size_t i = 0; i < sizeof(s_legal_slot_bits) && !emit->stop; i++) {
         uint8_t slot_bit = s_legal_slot_bits[i];
-        // A mono request only needs half the frame, so the frame test alone can still leave a slot too
-        // narrow to hold one sample.
-        if ((uint16_t)(CODEC_DEV_I2S_STD_TOTAL_SLOT * slot_bit) < min_frame_bits || slot_bit < data_bit) {
+#if SOC_I2S_HW_VERSION_1
+        /* I2S HW v1 (ESP32/ESP32-S2) clocks tx/rx_bits_mod BCLKs per channel; widening slot_bit
+           above data_bit without changing sample bit width causes WS to run at 2x speed. */
+        if (slot_bit != data_bit) {
             continue;
         }
-        codec_dev_i2s_candidate_t candidate = {0};
-        int ret = codec_dev_bus_fill_candidate(&candidate, request, CODEC_DEV_I2S_STD_TOTAL_SLOT, slot_bit,
-                                               data_bit, slot_mask, NULL);
-        if (ret != ESP_CODEC_DEV_OK) {
-            /* codec_dev_bus_fill_candidate already logged */
-            return ret;
+#endif  /* SOC_I2S_HW_VERSION_1 */
+        uint16_t total_frame_bits = (uint16_t)(CODEC_DEV_I2S_STD_TOTAL_SLOT * slot_bit);
+        // A mono request only needs half the frame, so the frame test alone can still leave a slot too
+        // narrow to hold one sample.
+        if (total_frame_bits < required_frame_bits || slot_bit < data_bit) {
+            continue;
         }
-        ret = codec_dev_bus_emit_candidate(emit, &candidate);
+        int ret = codec_dev_bus_fill_and_emit_candidate(emit, request, CODEC_DEV_I2S_STD_TOTAL_SLOT,
+                                                        slot_bit, data_bit, slot_mask, NULL);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGW(TAG, "Generate STD candidates: visitor failed, ret=%d", ret);
             return ret;
         }
     }
@@ -318,18 +359,27 @@ static int codec_dev_bus_generate_mapping_aware_tdm_candidates(const codec_dev_i
             ESP_LOGD(TAG, "Skip TDM candidate: total=%u reason=mask-roundtrip", (unsigned)total_slot);
             continue;
         }
-        codec_dev_i2s_candidate_t candidate = {0};
-        ret = codec_dev_bus_fill_candidate(&candidate, request, total_slot,
-                                           request->sample_info.bits_per_sample,
-                                           request->sample_info.bits_per_sample,
-                                           candidate_slot_mask, &candidate_device);
-        if (ret != ESP_CODEC_DEV_OK) {
-            /* codec_dev_bus_fill_candidate already logged */
-            return ret;
+        uint8_t data_bit = request->sample_info.bits_per_sample;
+        uint16_t base_tdm_frame_bits = (uint16_t)(total_slot * data_bit);
+        uint8_t candidate_slot_bit = data_bit;
+        if (base_tdm_frame_bits < request->i2s_req.min_frame_bits) {
+            if (total_slot == request->sample_info.channel) {
+                /* Widen the per-slot clock width when the codec requires a wider frame (e.g. 64fs on 2ch 16-bit)
+                   without expanding DMA channels or changing memory layout. */
+                candidate_slot_bit = codec_dev_bus_select_widened_tdm_slot_bit(total_slot, data_bit,
+                                                                               request->i2s_req.min_frame_bits);
+            } else {
+                candidate_slot_bit = 0;
+            }
+            if (candidate_slot_bit == 0) {
+                ESP_LOGD(TAG, "Skip TDM candidate: total=%u frame=%u < min=%u",
+                         (unsigned)total_slot, (unsigned)base_tdm_frame_bits, (unsigned)request->i2s_req.min_frame_bits);
+                continue;
+            }
         }
-        ret = codec_dev_bus_emit_candidate(emit, &candidate);
+        ret = codec_dev_bus_fill_and_emit_candidate(emit, request, total_slot, candidate_slot_bit,
+                                                    data_bit, candidate_slot_mask, &candidate_device);
         if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGW(TAG, "Generate TDM candidates: visitor failed, ret=%d", ret);
             return ret;
         }
     }
@@ -343,20 +393,14 @@ static int codec_dev_bus_generate_legacy_tdm_candidates(const codec_dev_i2s_requ
 
     for (size_t i = 0; i < sizeof(s_legal_slot_bits) && !emit->stop; i++) {
         uint8_t slot_bit = s_legal_slot_bits[i];
-        if (slot_bit < request->sample_info.bits_per_sample) {
+        uint16_t candidate_frame_bits = (uint16_t)(request->sample_info.channel * slot_bit);
+        if (slot_bit < request->sample_info.bits_per_sample || candidate_frame_bits < request->i2s_req.min_frame_bits) {
             continue;
         }
-        codec_dev_i2s_candidate_t candidate = {0};
-        int ret = codec_dev_bus_fill_candidate(&candidate, request, request->sample_info.channel,
-                                               slot_bit, request->sample_info.bits_per_sample,
-                                               app_slot_mask, NULL);
+        int ret = codec_dev_bus_fill_and_emit_candidate(emit, request, request->sample_info.channel,
+                                                        slot_bit, request->sample_info.bits_per_sample,
+                                                        app_slot_mask, NULL);
         if (ret != ESP_CODEC_DEV_OK) {
-            /* codec_dev_bus_fill_candidate already logged */
-            return ret;
-        }
-        ret = codec_dev_bus_emit_candidate(emit, &candidate);
-        if (ret != ESP_CODEC_DEV_OK) {
-            ESP_LOGW(TAG, "Generate legacy TDM candidates: visitor failed, ret=%d", ret);
             return ret;
         }
     }
@@ -378,32 +422,79 @@ static int codec_dev_bus_match_total_frame_bits(void *ctx, const codec_dev_i2s_c
     if (candidate->bus.total_frame_bits != match_ctx->target_total_frame_bits) {
         return ESP_CODEC_DEV_OK;
     }
+    if (match_ctx->target_slot_bit != 0 && candidate->bus.slot_bit != match_ctx->target_slot_bit) {
+        return ESP_CODEC_DEV_OK;
+    }
     *match_ctx->out = *candidate;
     match_ctx->found = true;
     *stop = true;
     return ESP_CODEC_DEV_OK;
 }
 
+static int codec_dev_bus_find_rx_match(const codec_dev_i2s_request_t *rx_request,
+                                       uint16_t target_total_frame_bits,
+                                       uint8_t target_slot_bit,
+                                       codec_dev_i2s_candidate_t *out_rx,
+                                       bool *out_found)
+{
+    codec_dev_bus_total_frame_match_ctx_t match_ctx = {
+        .target_total_frame_bits = target_total_frame_bits,
+        .target_slot_bit = target_slot_bit,
+        .out = out_rx,
+    };
+    int ret = codec_dev_bus_for_each_candidate(rx_request, codec_dev_bus_match_total_frame_bits, &match_ctx);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
+    *out_found = match_ctx.found;
+    return ESP_CODEC_DEV_OK;
+}
+
 static int codec_dev_bus_match_duplex_candidate(void *ctx, const codec_dev_i2s_candidate_t *tx_candidate, bool *stop)
 {
     codec_dev_bus_duplex_match_ctx_t *duplex_ctx = (codec_dev_bus_duplex_match_ctx_t *)ctx;
-    codec_dev_bus_total_frame_match_ctx_t match_ctx = {
-        .target_total_frame_bits = tx_candidate->bus.total_frame_bits,
-        .out = duplex_ctx->rx_candidate,
-    };
-    int ret = codec_dev_bus_for_each_candidate(duplex_ctx->rx_request,
-                                               codec_dev_bus_match_total_frame_bits, &match_ctx);
-    if (ret != ESP_CODEC_DEV_OK) {
-        /* codec_dev_bus_for_each_candidate already logged */
-        return ret;
-    }
-    if (!match_ctx.found) {
-        ESP_LOGD(TAG, "Skip duplex match: tx_total_frame_bits=%u rx_nomatch", tx_candidate->bus.total_frame_bits);
+    uint16_t fallback_frame_bits = duplex_ctx->tx_candidate->bus.total_frame_bits;
+    if (fallback_frame_bits != 0 && tx_candidate->bus.total_frame_bits > fallback_frame_bits) {
+        duplex_ctx->found = true;
+        *stop = true;
         return ESP_CODEC_DEV_OK;
     }
-    *duplex_ctx->tx_candidate = *tx_candidate;
-    duplex_ctx->found = true;
-    *stop = true;
+
+    codec_dev_i2s_candidate_t rx_match = {0};
+    bool matched = false;
+    int ret = codec_dev_bus_find_rx_match(duplex_ctx->rx_request,
+                                          tx_candidate->bus.total_frame_bits,
+                                          tx_candidate->bus.slot_bit,
+                                          &rx_match,
+                                          &matched);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
+    if (matched) {
+        *duplex_ctx->tx_candidate = *tx_candidate;
+        *duplex_ctx->rx_candidate = rx_match;
+        duplex_ctx->found = true;
+        *stop = true;
+        return ESP_CODEC_DEV_OK;
+    }
+
+    if (fallback_frame_bits == 0) {
+        ret = codec_dev_bus_find_rx_match(duplex_ctx->rx_request,
+                                          tx_candidate->bus.total_frame_bits,
+                                          0,
+                                          &rx_match,
+                                          &matched);
+        if (ret != ESP_CODEC_DEV_OK) {
+            return ret;
+        }
+        if (matched) {
+            *duplex_ctx->tx_candidate = *tx_candidate;
+            *duplex_ctx->rx_candidate = rx_match;
+        } else {
+            ESP_LOGD(TAG, "Skip duplex match: tx_total_frame_bits=%u rx_nomatch",
+                     tx_candidate->bus.total_frame_bits);
+        }
+    }
     return ESP_CODEC_DEV_OK;
 }
 
@@ -605,19 +696,30 @@ int codec_dev_i2s_negotiate_duplex_bus(const codec_dev_i2s_request_t *tx_request
     }
     memset(tx_candidate, 0, sizeof(*tx_candidate));
     memset(rx_candidate, 0, sizeof(*rx_candidate));
+    /* Apply the stricter min_frame_bits to both directions so a 64fs constraint on one
+       side lets the peer emit matching widened-slot candidates (e.g. 2x32 on 24-bit TDM). */
+    codec_dev_i2s_request_t tx_req = *tx_request;
+    codec_dev_i2s_request_t rx_req = *rx_request;
+    uint16_t shared_min_frame_bits = tx_request->i2s_req.min_frame_bits > rx_request->i2s_req.min_frame_bits
+                                         ? tx_request->i2s_req.min_frame_bits
+                                         : rx_request->i2s_req.min_frame_bits;
+    tx_req.i2s_req.min_frame_bits = shared_min_frame_bits;
+    rx_req.i2s_req.min_frame_bits = shared_min_frame_bits;
     /* Candidates are visited in ascending total_frame_bits order, so the first TX candidate that the
        RX side can match already has the minimum common total_frame_bits. */
     codec_dev_bus_duplex_match_ctx_t duplex_ctx = {
-        .rx_request = rx_request,
+        .rx_request = &rx_req,
         .tx_candidate = tx_candidate,
         .rx_candidate = rx_candidate,
     };
-    ret = codec_dev_bus_for_each_candidate(tx_request, codec_dev_bus_match_duplex_candidate, &duplex_ctx);
+    ret = codec_dev_bus_for_each_candidate(&tx_req, codec_dev_bus_match_duplex_candidate, &duplex_ctx);
     if (ret != ESP_CODEC_DEV_OK) {
+        memset(tx_candidate, 0, sizeof(*tx_candidate));
+        memset(rx_candidate, 0, sizeof(*rx_candidate));
         /* codec_dev_bus_for_each_candidate already logged */
         return ret;
     }
-    if (!duplex_ctx.found) {
+    if (!duplex_ctx.found && tx_candidate->bus.total_frame_bits == 0) {
         ESP_LOGW(TAG, "Negotiate duplex bus: no common total_frame_bits, tx_ch=%u rx_ch=%u",
                  tx_request->sample_info.channel, rx_request->sample_info.channel);
         return ESP_CODEC_DEV_NOT_SUPPORT;

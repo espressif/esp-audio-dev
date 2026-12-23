@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Feature
+
+- Added `esp_codec_dev_i2s_req_t` and optional `audio_hw_base_t.get_i2s_req` so codecs can declare I2S bus requirements (such as `min_frame_bits`) before the bus planner commits slot widths, and enforced the requirement against `get_bus_info()` for custom data interfaces.
+
+### Bug Fixed
+
+- Enforced minimum `64fs` frame width in `no_mclk` mode for ES8389 (`>= 44.1 kHz`) and ES8311 (`<= 16 kHz`) on `SOC_I2S_HW_VERSION_2` targets, widened TDM/STD slots without changing memory layout, and added ES8311 `no_mclk` BCLK entries (`< 16 kHz` `64fs`, `16 kHz` `48fs`/`32fs`, and `22.05/24 kHz` `32fs`).
+- Kept `slot_bit == data_bit` on `SOC_I2S_HW_VERSION_1`, so ES8311 `no_mclk` `16-bit` streams below `16 kHz` (BCLK `< 512 kHz`) now return `ESP_CODEC_DEV_NOT_SUPPORT` instead of falling back out-of-spec (use `32-bit` width for `64fs`).
+
 ## v2.0.0-rc2
 
 ### Bug Fixed

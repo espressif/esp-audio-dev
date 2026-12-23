@@ -78,18 +78,24 @@ static const es8311_coeff_div_t coeff_div[] = {
     {2048000, 8000, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {1536000, 8000, 0x03, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {1024000, 8000, 0x01, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
+    /* Virtual BCLK-only 64fs entry for no_mclk (verified on hardware, not vendor-guaranteed) */
+    {512000, 8000, 0x01, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
 
     /* 11.025k */
     {11289600, 11025, 0x04, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {5644800, 11025, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {2822400, 11025, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {1411200, 11025, 0x01, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
+    /* Virtual BCLK-only 64fs entry for no_mclk (verified on hardware, not vendor-guaranteed) */
+    {705600, 11025, 0x01, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
 
     /* 12k */
     {12288000, 12000, 0x04, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {6144000, 12000, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {3072000, 12000, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {1536000, 12000, 0x01, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
+    /* Virtual BCLK-only 64fs entry for no_mclk (verified on hardware, not vendor-guaranteed) */
+    {768000, 12000, 0x01, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
 
     /* 16k */
     {12288000, 16000, 0x03, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
@@ -102,12 +108,16 @@ static const es8311_coeff_div_t coeff_div[] = {
     {2048000, 16000, 0x01, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {1536000, 16000, 0x03, 0x08, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
     {1024000, 16000, 0x01, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
+    /* Virtual BCLK-only 48fs / 32fs entries for no_mclk (for buses that cannot widen to 64fs; 32fs unstable at 3.3 V) */
+    {768000, 16000, 0x03, 0x08, 0x01, 0x01, 0x01, 0x00, 0x7f, 0x02, 0x10, 0x20},
+    {512000, 16000, 0x01, 0x08, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x20},
 
     /* 22.05k */
     {11289600, 22050, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
     {5644800, 22050, 0x01, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
     {2822400, 22050, 0x01, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
     {1411200, 22050, 0x01, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
+    {705600, 22050, 0x01, 0x08, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
 
     /* 24k */
     {12288000, 24000, 0x02, 0x01, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
@@ -117,6 +127,7 @@ static const es8311_coeff_div_t coeff_div[] = {
     {3072000, 24000, 0x01, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
     {2304000, 24000, 0x03, 0x08, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
     {1536000, 24000, 0x01, 0x04, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
+    {768000, 24000, 0x01, 0x08, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
 
     /* 32k */
     {12288000, 32000, 0x03, 0x02, 0x01, 0x01, 0x00, 0x00, 0xff, 0x04, 0x10, 0x10},
@@ -516,7 +527,6 @@ static int es8311_config_sample(audio_codec_es8311_t *codec, int sample_rate, ui
     }
     ESP_LOGD(TAG, "config_sample: sample_rate: %dHz, sysclk: %luHz, coeff: %d",
              sample_rate, (unsigned long)sysclk_hz, coeff);
-    bool use_mclk = !codec->cfg.sys_cfg.no_mclk;
     int ret = ESP_CODEC_DEV_OK;
     ret |= es8311_read_reg(codec, ES8311_CLK_MANAGER_REG02, &regv);
     regv &= 0x7;
@@ -537,22 +547,6 @@ static int es8311_config_sample(audio_codec_es8311_t *codec, int sample_rate, ui
             break;
         default:
             break;
-    }
-    if (use_mclk == false) {
-        /* 32fs (2 slots x 16 bits) at 8 kHz and 16 kHz uses BCLK x8.
-         * This path requires a 1.8 V supply. At 3.3 V the multiplied clock
-         * can intermittently lose lock, so samples are occasionally repeated
-         * or dropped. */
-        datmp = 3;
-        if (sample_rate == 8000) {
-            uint32_t frame_bits = 64;
-            if (codec->clk_info.bclk_hz != 0) {
-                frame_bits = codec->clk_info.bclk_hz / (uint32_t)sample_rate;
-            }
-            /* 32-bit frame: BCLK x8. 64-bit frame: BCLK is already 512 kHz, so x4. */
-            datmp = (frame_bits <= 32) ? 3 : 2;
-        }
-        ESP_LOGD(TAG, "datmp: %d", datmp);
     }
     regv |= (datmp) << 3;
     ret |= es8311_write_reg(codec, ES8311_CLK_MANAGER_REG02, regv);
@@ -770,35 +764,35 @@ static int es8311_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t *
                      (unsigned long)codec->clk_info.sample_rate, (unsigned long)fs->sample_rate);
             return ESP_CODEC_DEV_INVALID_ARG;
         }
-        uint16_t fallback_div = ES8311_NO_MCLK_DEFAULT_DIV;
-        if (fs->sample_rate < ES8311_NO_MCLK_LOW_RATE_MAX_HZ) {
-            fallback_div = ES8311_NO_MCLK_LOW_RATE_DIV;
-        }
-        uint32_t fallback_hz = (uint32_t)fs->sample_rate * fallback_div;
-        sysclk_hz = codec->clk_info.sample_rate != 0 ? codec->clk_info.bclk_hz : fallback_hz;
-        /* The row only supplies the divider and OSR fields. es8311_config_sample()
-         * overrides pre_multi in no_mclk mode: BCLK x8, except an 8 kHz frame wider
-         * than 32 bits, which uses BCLK x4 because that BCLK is already 512 kHz.
-         * With no cached BCLK, 8 kHz is treated as a 64-bit frame. A frame that does
-         * not match this choice leaves DIG_MCLK off LRCK x 256, so the ADC repeats
-         * or drops samples. 32fs (2 slots x 16 bits) at 8 kHz and 16 kHz needs a
-         * 1.8 V supply. At 3.3 V the x8 clock can lose lock. 8 kHz 32fs BCLK is
-         * 256 kHz, below the chip minimum of 512 kHz. */
-        if (get_coeff(sysclk_hz, fs->sample_rate) < 0) {
-            if (get_coeff(fallback_hz, fs->sample_rate) < 0) {
-                ESP_LOGE(TAG, "Set codec clock failed: No coefficient for %lu Hz with bus clock %luHz or fallback %luHz",
-                         (unsigned long)fs->sample_rate, (unsigned long)sysclk_hz, (unsigned long)fallback_hz);
-                return ESP_CODEC_DEV_NOT_SUPPORT;
+        if (codec->clk_info.sample_rate != 0) {
+            sysclk_hz = codec->clk_info.bclk_hz;
+        } else {
+            uint16_t fallback_div = ES8311_NO_MCLK_DEFAULT_DIV;
+            if (fs->sample_rate < ES8311_NO_MCLK_LOW_RATE_MAX_HZ) {
+                fallback_div = ES8311_NO_MCLK_LOW_RATE_DIV;
             }
-            ESP_LOGW(TAG, "Set codec clock: Bus clock %luHz at %lu Hz has no coefficient, using %luHz",
-                     (unsigned long)sysclk_hz, (unsigned long)fs->sample_rate, (unsigned long)fallback_hz);
-            sysclk_hz = fallback_hz;
+            sysclk_hz = (uint32_t)fs->sample_rate * fallback_div;
         }
     } else {
         uint16_t mclk_multiple = fs->mclk_multiple ? fs->mclk_multiple : MCLK_DEFAULT_DIV;
         sysclk_hz = (uint32_t)fs->sample_rate * mclk_multiple;
     }
     return es8311_config_sample(codec, fs->sample_rate, sysclk_hz);
+}
+
+static int es8311_get_i2s_req(const audio_hw_base_t *h, const esp_codec_dev_sample_info_t *fs,
+                              esp_codec_dev_type_t dev_type, esp_codec_dev_i2s_req_t *req)
+{
+    audio_codec_es8311_t *codec = (audio_codec_es8311_t *)h;
+    if (codec == NULL || fs == NULL || req == NULL || (dev_type & ESP_CODEC_DEV_TYPE_IN_OUT) == 0) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    /* In BCLK-derived no_mclk mode, <= 16 kHz at 32fs either falls below the 512 kHz
+     * chip minimum (8/11.025/12 kHz) or requires BCLK x8 at 512 kHz (16 kHz, unstable at 3.3 V).
+     * Require >= 64fs for <= 16 kHz (at 3.3 V, 8 kHz / < 16 kHz requires 128fs and 16 kHz
+     * requires 64fs) while leaving >= 22.05 kHz at 32fs. */
+    req->min_frame_bits = (codec->cfg.sys_cfg.no_mclk && fs->sample_rate <= 16000) ? 64 : 0;
+    return ESP_CODEC_DEV_OK;
 }
 
 static int es8311_adc_enable(const audio_codec_if_t *h, bool enable)
@@ -1064,6 +1058,7 @@ const audio_codec_if_t *es8311_codec_new(es8311_codec_cfg_t *codec_cfg)
     codec->base.hw_base.is_open = es8311_is_open;
     codec->base.hw_base.set_fs = es8311_set_fs;
     codec->base.hw_base.set_sysclk = es8311_set_sysclk;
+    codec->base.hw_base.get_i2s_req = es8311_get_i2s_req;
     codec->base.hw_base.set_reg = es8311_set_reg;
     codec->base.hw_base.get_reg = es8311_get_reg;
     codec->base.hw_base.dump_reg = es8311_dump;
