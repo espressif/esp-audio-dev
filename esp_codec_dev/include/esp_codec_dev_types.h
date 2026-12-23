@@ -190,6 +190,13 @@ typedef struct {
 } esp_codec_dev_sys_clk_info_t;
 
 /**
+ * @brief  Codec requirements on the I2S bus for a requested sample format
+ */
+typedef struct {
+    uint16_t  min_frame_bits;  /*!< Minimum required total I2S frame width in bits; 0 means no constraint */
+} esp_codec_dev_i2s_req_t;
+
+/**
  * @brief  Device-side channel map info (mode + channels → map)
  *
  *         One entry states where the device places its channels in a frame of that width. A frame

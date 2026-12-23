@@ -139,6 +139,7 @@ static int _prepare_stream_request(i2s_data_t *i2s_data, bool is_playback,
     _normalize_request_sample_info(app_fs, &request->sample_info);
     request->mode = current_bus.mode;
     request->dev_type = is_playback ? ESP_CODEC_DEV_TYPE_OUT : ESP_CODEC_DEV_TYPE_IN;
+    request->i2s_req = stream->i2s_req;
     if (current_bus.mode == ESP_CODEC_DEV_I2S_MODE_TDM_PHILIPS && _stream_has_map_query(stream)) {
         request->map_query = &stream->map_query;
     }

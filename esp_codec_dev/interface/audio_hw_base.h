@@ -39,6 +39,10 @@ struct audio_hw_base_t {
     int (*set_adc_label)(const audio_hw_base_t *h, const char *label);  /*!< Set copied ADC channel labels while ADC is disabled */
     int (*get_mclk_multiple)(const audio_hw_base_t *h,
                              const esp_codec_dev_sample_info_t *fs, int *mclk_multiple);  /*!< Get default MCLK multiple recommended by codec (optional, user need choose correct one) */
+    int (*get_i2s_req)(const audio_hw_base_t *h,
+                       const esp_codec_dev_sample_info_t *fs,
+                       esp_codec_dev_type_t dev_type,
+                       esp_codec_dev_i2s_req_t *req);  /*!< Get I2S bus requirements from codec (optional) */
 };
 
 #ifdef __cplusplus

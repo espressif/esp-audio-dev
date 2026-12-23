@@ -5,6 +5,7 @@
  * See LICENSE file for details.
  */
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -926,6 +927,215 @@ TEST_CASE("Multiple es8311 codec with separate TX master and RX slave init test 
 {
     // Allocate TX/RX channels independently, and create playback/record codec instances independently.
     multiple_es8311_run(false, true, I2S_ROLE_MASTER, I2S_ROLE_SLAVE, 16000, false, false);
+}
+
+static void es8311_p4_fill_sine_s16(int16_t *buf, int frame_count, int channels,
+                                    uint32_t sample_rate, float tone_hz, int *frame_offset)
+{
+    const float phase_step = 2.0f * (float)M_PI * tone_hz / (float)sample_rate;
+    for (int i = 0; i < frame_count; i++) {
+        int16_t sample = (int16_t)(sinf(phase_step * (float)(*frame_offset + i)) * 9000.0f);
+        for (int ch = 0; ch < channels; ch++) {
+            buf[i * channels + ch] = sample;
+        }
+    }
+    *frame_offset += frame_count;
+}
+
+static void es8311_p4_check_dacr_loopback_tone(const int16_t *buf, int frame_count, int channels,
+                                               int target_ch, uint32_t sample_rate, float tone_hz,
+                                               uint32_t *out_identical_pairs, int *out_mean_abs,
+                                               int *out_tone_level, int *out_half_rate_level)
+{
+    const float step = 2.0f * (float)M_PI * tone_hz / (float)sample_rate;
+    const float half_step = step * 0.5f;
+    double sin_sum = 0.0;
+    double cos_sum = 0.0;
+    double half_sin_sum = 0.0;
+    double half_cos_sum = 0.0;
+    int64_t abs_sum = 0;
+    uint32_t identical = 0;
+    int16_t prev = 0;
+
+    for (int i = 0; i < frame_count; i++) {
+        int16_t s = buf[i * channels + target_ch];
+        if (i > 0 && s == prev) {
+            identical++;
+        }
+        prev = s;
+        abs_sum += s >= 0 ? s : -(int32_t)s;
+        float angle = step * (float)i;
+        sin_sum += (double)s * (double)sinf(angle);
+        cos_sum += (double)s * (double)cosf(angle);
+        float half_angle = half_step * (float)i;
+        half_sin_sum += (double)s * (double)sinf(half_angle);
+        half_cos_sum += (double)s * (double)cosf(half_angle);
+    }
+    *out_identical_pairs = identical;
+    *out_mean_abs = frame_count > 0 ? (int)(abs_sum / frame_count) : 0;
+    *out_tone_level = frame_count > 0 ? (int)(2.0 * sqrt(sin_sum * sin_sum + cos_sum * cos_sum) / frame_count) : 0;
+    *out_half_rate_level = frame_count > 0 ? (int)(2.0 * sqrt(half_sin_sum * half_sin_sum + half_cos_sum * half_cos_sum) / frame_count) : 0;
+}
+
+static void es8311_p4_run_no_mclk_1ch_and_loopback(void)
+{
+    static const uint32_t rates[] = {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000};
+    codec_i2c_pin_t i2c_pin = {
+        .sda = 7,
+        .scl = 8,
+    };
+    codec_i2s_pin_t i2s_pin = {
+        .mclk = -1,
+        .bclk = 12,
+        .ws = 10,
+        .dout = 9,
+        .din = 11,
+    };
+
+    for (size_t idx = 0; idx < sizeof(rates) / sizeof(rates[0]); idx++) {
+        uint32_t rate = rates[idx];
+        uint16_t expected_frame_bits = (rate <= 16000) ? 64 : 32;
+        uint8_t expected_slot_bit = (uint8_t)(expected_frame_bits / 2);
+        uint8_t expected_datmp = (rate <= 16000) ? 2 : 3;
+
+        ut_set_i2s_mode(I2S_COMM_MODE_STD, I2S_COMM_MODE_STD);
+        TEST_ESP_OK(ut_i2c_init(0, &i2c_pin));
+        TEST_ESP_OK(ut_i2s_init(0, &i2s_pin, I2S_CLK_SRC_DEFAULT));
+
+        audio_codec_i2s_cfg_t i2s_cfg = {
+            .rx_handle = ut_i2s_get_rx_handle(0),
+            .tx_handle = ut_i2s_get_tx_handle(0),
+        };
+        const audio_codec_data_if_t *data_if = audio_codec_new_i2s_data(&i2s_cfg);
+        TEST_ASSERT_NOT_NULL(data_if);
+
+        audio_codec_i2c_cfg_t i2c_cfg = {.addr = ES8311_CODEC_DEFAULT_ADDR, .bus_handle = ut_i2c_get_bus_handle()};
+        const audio_codec_ctrl_if_t *ctrl_if = audio_codec_new_i2c_ctrl(&i2c_cfg);
+        TEST_ASSERT_NOT_NULL(ctrl_if);
+        const audio_codec_gpio_if_t *gpio_if = audio_codec_new_gpio();
+        TEST_ASSERT_NOT_NULL(gpio_if);
+
+        es8311_codec_cfg_t es8311_cfg = {
+            .ctrl_if = ctrl_if,
+            .gpio_if = gpio_if,
+            .sys_cfg = {.is_master = false, .no_mclk = true},
+            .adc_cfg = {.label = "FL,RE"},
+            .dac_cfg = {.ref_enable = true},
+            .pa_cfg = {.pa_pin = 53, .pa_active_low = false},
+        };
+        const audio_codec_if_t *codec_if = es8311_codec_new(&es8311_cfg);
+        TEST_ASSERT_NOT_NULL(codec_if);
+
+        esp_codec_dev_cfg_t dev_cfg = {
+            .codec_if = codec_if,
+            .data_if = data_if,
+            .dev_type = ESP_CODEC_DEV_TYPE_IN_OUT,
+        };
+        esp_codec_dev_handle_t dev = esp_codec_dev_new(&dev_cfg);
+        TEST_ASSERT_NOT_NULL(dev);
+        TEST_ESP_OK(esp_codec_dev_set_out_vol(dev, 55));
+        TEST_ESP_OK(esp_codec_dev_set_in_gain(dev, TEST_CODEC_BOARD_IN_GAIN));
+
+        /* 1. Verify 1ch 16-bit no_mclk bus geometry, REG02 multiplier, and streaming */
+        esp_codec_dev_sample_info_t fs_1ch = {
+            .sample_rate = rate,
+            .channel = 1,
+            .bits_per_sample = 16,
+            .channel_mask = 0x01,
+            .mclk_multiple = 256,
+        };
+        TEST_ESP_OK(esp_codec_dev_open(dev, &fs_1ch));
+
+        esp_codec_dev_bus_info_t tx_bus = {0};
+        esp_codec_dev_bus_info_t rx_bus = {0};
+        TEST_ESP_OK(data_if->get_bus_info(data_if, ESP_CODEC_DEV_TYPE_OUT, &tx_bus));
+        TEST_ESP_OK(data_if->get_bus_info(data_if, ESP_CODEC_DEV_TYPE_IN, &rx_bus));
+        TEST_ASSERT_EQUAL_UINT32(rate, tx_bus.sample_rate);
+        TEST_ASSERT_EQUAL_UINT8(2, tx_bus.total_slot);
+        TEST_ASSERT_EQUAL_UINT8(expected_slot_bit, tx_bus.slot_bit);
+        TEST_ASSERT_EQUAL_UINT8(16, tx_bus.data_bit);
+        TEST_ASSERT_EQUAL_UINT16(expected_frame_bits, tx_bus.total_frame_bits);
+        TEST_ASSERT_EQUAL_UINT16(expected_frame_bits, rx_bus.total_frame_bits);
+        TEST_ASSERT_EQUAL_UINT8(expected_slot_bit, rx_bus.slot_bit);
+
+        int reg02 = 0;
+        TEST_ESP_OK(codec_if->hw_base.get_reg(&codec_if->hw_base, 0x02, &reg02));
+        TEST_ASSERT_EQUAL_HEX8(expected_datmp << 3, reg02 & (0x03 << 3));
+
+        const int chunk_frames = (int)(rate / 100);  /* 10 ms (< DMA ring 1440 frames) */
+        const int chunk_bytes_1ch = chunk_frames * (int)sizeof(int16_t);
+        int16_t *play_1ch = (int16_t *)malloc(chunk_bytes_1ch);
+        uint8_t *rec_1ch = (uint8_t *)malloc(chunk_bytes_1ch);
+        TEST_ASSERT_NOT_NULL(play_1ch);
+        TEST_ASSERT_NOT_NULL(rec_1ch);
+        int offset = 0;
+        for (int chunk_idx = 0; chunk_idx < 50; chunk_idx++) {
+            es8311_p4_fill_sine_s16(play_1ch, chunk_frames, 1, rate, 1713.0f, &offset);
+            TEST_ESP_OK(esp_codec_dev_write(dev, play_1ch, chunk_bytes_1ch));
+            TEST_ESP_OK(esp_codec_dev_read(dev, rec_1ch, chunk_bytes_1ch));
+        }
+        free(play_1ch);
+        free(rec_1ch);
+        TEST_ESP_OK(esp_codec_dev_close(dev));
+
+        /* 2. Verify DACR->RE internal loopback at the same BCLK/frame width (CI-safe without speaker) */
+        esp_codec_dev_sample_info_t fs_2ch = {
+            .sample_rate = rate,
+            .channel = 2,
+            .bits_per_sample = 16,
+            .channel_mask = 0x03,
+            .mclk_multiple = 256,
+        };
+        TEST_ESP_OK(esp_codec_dev_open(dev, &fs_2ch));
+        TEST_ESP_OK(data_if->get_bus_info(data_if, ESP_CODEC_DEV_TYPE_OUT, &tx_bus));
+        TEST_ASSERT_EQUAL_UINT16(expected_frame_bits, tx_bus.total_frame_bits);
+
+        const int num_chunks = 150;  /* 1.5s: 1.0s warmup + 0.5s capture */
+        const int chunk_bytes_2ch = chunk_frames * 2 * (int)sizeof(int16_t);
+        const int total_bytes_2ch = num_chunks * chunk_bytes_2ch;
+        int16_t *play_2ch = (int16_t *)malloc(chunk_bytes_2ch);
+        uint8_t *rec_2ch = (uint8_t *)malloc(total_bytes_2ch);
+        TEST_ASSERT_NOT_NULL(play_2ch);
+        TEST_ASSERT_NOT_NULL(rec_2ch);
+
+        offset = 0;
+        for (int chunk_idx = 0; chunk_idx < num_chunks; chunk_idx++) {
+            es8311_p4_fill_sine_s16(play_2ch, chunk_frames, 2, rate, 1713.0f, &offset);
+            TEST_ESP_OK(esp_codec_dev_write(dev, play_2ch, chunk_bytes_2ch));
+            TEST_ESP_OK(esp_codec_dev_read(dev, rec_2ch + chunk_idx * chunk_bytes_2ch, chunk_bytes_2ch));
+        }
+        int warmup_frames = 100 * chunk_frames;
+        int analyze_frames = (num_chunks * chunk_frames) - warmup_frames;
+        uint32_t identical_pairs = 0;
+        int mean_abs = 0, tone_level = 0, half_level = 0;
+        es8311_p4_check_dacr_loopback_tone((const int16_t *)(rec_2ch + warmup_frames * 4),
+                                           analyze_frames, 2, 1, rate, 1713.0f,
+                                           &identical_pairs, &mean_abs, &tone_level, &half_level);
+        ESP_LOGI(TAG, "Rate %lu Hz (%ufs, REG02=0x%02x): identical=%lu/%d mean_abs=%d tone=%d half=%d",
+                 (unsigned long)rate, (unsigned)expected_frame_bits, (unsigned)reg02,
+                 (unsigned long)identical_pairs, analyze_frames, mean_abs, tone_level, half_level);
+
+        free(play_2ch);
+        free(rec_2ch);
+        TEST_ESP_OK(esp_codec_dev_close(dev));
+        esp_codec_dev_delete(dev);
+        audio_codec_delete_codec_if(codec_if);
+        audio_codec_delete_gpio_if(gpio_if);
+        audio_codec_delete_ctrl_if(ctrl_if);
+        audio_codec_delete_data_if(data_if);
+        ut_i2c_deinit(0);
+        TEST_ESP_OK(ut_i2s_deinit(0));
+        ut_clr_i2s_mode();
+
+        TEST_ASSERT_LESS_THAN((uint32_t)(analyze_frames / 20), identical_pairs);
+        TEST_ASSERT_GREATER_THAN(1000, tone_level);
+        TEST_ASSERT_GREATER_THAN(half_level * 4, tone_level);
+    }
+}
+
+TEST_CASE("ES8311 no_mclk 1ch 16bit sample rates 8k to 48k use P4_EV_BOARD", "[p4_ev]")
+{
+    es8311_p4_run_no_mclk_1ch_and_loopback();
 }
 
 TEST_CASE("Multiple es8311 codec with separate TX slave and RX master init test use P4_EV_BOARD 16000Hz", "[p4_ev][multi_codec]")

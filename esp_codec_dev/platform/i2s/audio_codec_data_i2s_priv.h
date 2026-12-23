@@ -45,6 +45,7 @@ typedef struct {
     esp_codec_dev_bus_info_t     bus_info;           /*!< Last committed STD/TDM hardware bus;
                                                           zero when no reliable committed bus exists */
     esp_codec_dev_map_query_t    map_query;          /*!< Directional device-map query copy */
+    esp_codec_dev_i2s_req_t      i2s_req;            /*!< Optional I2S bus requirements requested by codec */
 } i2s_stream_state_t;
 
 /**

@@ -669,6 +669,46 @@ static int _i2s_data_set_map_query(const audio_codec_data_if_t *h, esp_codec_dev
     return ESP_CODEC_DEV_OK;
 }
 
+int codec_dev_i2s_set_req(const audio_codec_data_if_t *h, esp_codec_dev_type_t dev_type,
+                          const esp_codec_dev_i2s_req_t *req,
+                          esp_codec_dev_i2s_req_t *applied_req)
+{
+    if (req == NULL) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    if (h->set_fmt != _i2s_data_set_fmt) {
+        if (applied_req != NULL) {
+            *applied_req = *req;
+        }
+        return ESP_CODEC_DEV_OK;
+    }
+    if ((dev_type & ESP_CODEC_DEV_TYPE_IN_OUT) == 0) {
+        return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    esp_codec_dev_i2s_req_t effective_req = *req;
+#if SOC_I2S_HW_VERSION_1
+    /* I2S HW v1 (ESP32/ESP32-S2) clocks tx/rx_bits_mod BCLKs per channel and cannot widen
+       slot_bit beyond data_bit without doubling WS rate. Let codec coeff lookup validate BCLK. */
+    effective_req.min_frame_bits = 0;
+#endif  /* SOC_I2S_HW_VERSION_1 */
+    i2s_data_t *i2s_data = (i2s_data_t *)h;
+    int ret = _i2s_data_lock(i2s_data);
+    if (ret != ESP_CODEC_DEV_OK) {
+        return ret;
+    }
+    if (dev_type & ESP_CODEC_DEV_TYPE_OUT) {
+        i2s_data->tx.i2s_req = effective_req;
+    }
+    if (dev_type & ESP_CODEC_DEV_TYPE_IN) {
+        i2s_data->rx.i2s_req = effective_req;
+    }
+    _i2s_data_unlock(i2s_data);
+    if (applied_req != NULL) {
+        *applied_req = effective_req;
+    }
+    return ESP_CODEC_DEV_OK;
+}
+
 static int _i2s_data_get_bus_info(const audio_codec_data_if_t *h, esp_codec_dev_type_t dev_type,
                                   esp_codec_dev_bus_info_t *bus_info)
 {
