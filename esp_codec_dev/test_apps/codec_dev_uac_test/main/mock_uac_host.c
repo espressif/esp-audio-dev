@@ -107,6 +107,9 @@ esp_err_t __wrap_uac_host_device_close(uac_host_device_handle_t uac_dev_handle)
     if (h == NULL || !h->in_use) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (s_mock.close_ret != ESP_OK) {
+        return s_mock.close_ret;
+    }
     h->in_use = false;
     h->started = false;
     s_mock.close_count++;
@@ -147,14 +150,15 @@ esp_err_t __wrap_uac_host_get_device_alt_param(uac_host_device_handle_t uac_dev_
     memset(uac_alt_param, 0, sizeof(*uac_alt_param));
     uac_alt_param->format = 1;
     if (s_mock.many_alts) {
-        static const uint32_t rates[10] = {
-            8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 96000
-        };
+        /* Continuous range avoids exceeding small UAC_FREQ_NUM_MAX configs while still
+         * generating >32 capabilities across 4 alt settings so truncation and select_alt
+         * fallback are exercised cleanly without overflowing sample_freq[]. */
         uac_alt_param->channels = iface_alt;
         uac_alt_param->subframe_size = 2;
         uac_alt_param->bit_resolution = 16;
-        uac_alt_param->sample_freq_type = 10;
-        memcpy(uac_alt_param->sample_freq, rates, sizeof(rates));
+        uac_alt_param->sample_freq_type = 0;
+        uac_alt_param->sample_freq_lower = 8000;
+        uac_alt_param->sample_freq_upper = 96000;
     } else {
         uac_alt_param->channels = 2;
         uac_alt_param->subframe_size = 2;

@@ -19,10 +19,13 @@ extern "C" {
 
 /**
  * @brief  TAS5805M codec configuration
+ *
+ * @note  Leave `gpio_if = NULL`, or explicitly set unused `pa_cfg.pa_pin = -1` and
+ *        `reset_cfg.reset_pin = -1`; zero-initialized pin `0` refers to GPIO0.
  */
 typedef struct {
     const audio_codec_ctrl_if_t *ctrl_if;    /*!< Codec Control interface */
-    const audio_codec_gpio_if_t *gpio_if;    /*!< Codec GPIO interface */
+    const audio_codec_gpio_if_t *gpio_if;    /*!< Codec GPIO interface (optional; used for PA/reset) */
     audio_hw_sys_cfg_t           sys_cfg;    /*!< System clock configuration */
     audio_hw_pa_cfg_t            pa_cfg;     /*!< PA configuration */
     audio_hw_reset_cfg_t         reset_cfg;  /*!< Reset configuration */
@@ -30,6 +33,9 @@ typedef struct {
 
 /**
  * @brief  New TAS5805M codec interface
+ *
+ * @note  When `gpio_if` is non-NULL, unused `pa_cfg.pa_pin` and `reset_cfg.reset_pin`
+ *        must be explicitly set to -1 (0 drives GPIO0).
  *
  * @param[in]  codec_cfg  TAS5805M codec configuration
  *

@@ -48,6 +48,8 @@ static inline int esp_err_to_codec_err(esp_err_t ret)
             return ESP_CODEC_DEV_WRONG_STATE;
         case ESP_ERR_NOT_FOUND:
             return ESP_CODEC_DEV_NOT_FOUND;
+        case ESP_ERR_NOT_SUPPORTED:
+            return ESP_CODEC_DEV_NOT_SUPPORT;
         case ESP_ERR_TIMEOUT:
             return ESP_CODEC_DEV_TIMEOUT;
         case ESP_ERR_NO_MEM:

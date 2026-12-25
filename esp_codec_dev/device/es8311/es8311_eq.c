@@ -47,8 +47,9 @@ static int es8311_update_reg_bit(const audio_hw_base_t *hw_base, uint8_t reg_add
     return ESP_CODEC_DEV_OK;
 }
 
-static int es8311_eq_enable(const audio_hw_base_t *hw_base, bool enable)
+static int es8311_eq_enable(const audio_hw_base_t *hw_base, esp_codec_dev_type_t dev_type, bool enable)
 {
+    (void)dev_type;
     // TODO: Fix noise when enable is true
     enable = false;
     ES8311_RETURN_ON_ERROR(es8311_update_reg_bit(hw_base, ES8311_DAC_REG37, 0x08, enable ? 0x00 : 0x08),
@@ -68,8 +69,10 @@ static int es8311_set_eq_para(const audio_hw_base_t *hw_base, int base_reg, int3
     return ESP_CODEC_DEV_OK;
 }
 
-static int es8311_set_cfg(const audio_hw_base_t *hw_base, const esp_audio_hw_eq_cfg_t *eq_cfg)
+static int es8311_set_cfg(const audio_hw_base_t *hw_base, esp_codec_dev_type_t dev_type,
+                          const esp_audio_hw_eq_cfg_t *eq_cfg)
 {
+    (void)dev_type;
     ESP_RETURN_ON_FALSE(eq_cfg, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle");
     ESP_RETURN_ON_FALSE(eq_cfg->para, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid EQ parameters");
     ESP_RETURN_ON_FALSE(eq_cfg->filter_num >= 5, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid filter number");
@@ -100,8 +103,10 @@ static int es8311_dump_eq_info(const audio_hw_base_t *hw_base)
     return res;
 }
 
-static int es8311_set_band_para(const audio_hw_base_t *hw_base, const esp_audio_hw_eq_para_t *eq_para, int index)
+static int es8311_set_band_para(const audio_hw_base_t *hw_base, esp_codec_dev_type_t dev_type,
+                                const esp_audio_hw_eq_para_t *eq_para, int index)
 {
+    (void)dev_type;
     ESP_RETURN_ON_FALSE(eq_para, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle");
     (void)index;
 

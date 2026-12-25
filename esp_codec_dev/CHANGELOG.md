@@ -10,6 +10,14 @@
 
 - Enforced minimum `64fs` frame width in `no_mclk` mode for ES8389 (`>= 44.1 kHz`) and ES8311 (`<= 16 kHz`) on `SOC_I2S_HW_VERSION_2` targets, widened TDM/STD slots without changing memory layout, and added ES8311 `no_mclk` BCLK entries (`< 16 kHz` `64fs`, `16 kHz` `48fs`/`32fs`, and `22.05/24 kHz` `32fs`).
 - Kept `slot_bit == data_bit` on `SOC_I2S_HW_VERSION_1`, so ES8311 `no_mclk` `16-bit` streams below `16 kHz` (BCLK `< 512 kHz`) now return `ESP_CODEC_DEV_NOT_SUPPORT` instead of falling back out-of-spec (use `32-bit` width for `64fs`).
+- Fixed `esp_codec_dev_open()` returning `ESP_CODEC_DEV_OK` when called on an already-open device with a different format; it now keeps the active format and returns `ESP_CODEC_DEV_WRONG_STATE`.
+- Fixed `aw88298` holding `reset_pin` active across `disable()` / `esp_codec_dev_close()`, which broke subsequent `esp_codec_dev_open()` calls; reset now runs only in `aw88298_open()`.
+- Fixed `aw88298` and `tas5805m` treating `reset_pin == 0` as unused instead of `reset_pin < 0`.
+- Fixed `audio_codec_new_spi_ctrl()` accepting invalid `SPI1_HOST`.
+- Fixed I2S self-duplex `disable` failure leaving `req_enable` inconsistent, `codec_dev_i2s_get_active_fmt()` treating unowned board-pre-enabled I2S channels as active streams during `esp_audio_hw_vad_init()`, and UAC `audio_codec_uac_host_deinit()` / `audio_codec_uac_enable(false)` dropping close errors or handle references needed for retry.
+- Added `esp_audio_hw_eq_filter_type_t` (`type`, `q`) to `esp_audio_hw_eq_para_t`, forwarded `dev_type` in `esp_audio_hw_eq_t`, and fixed negative band `index` validation in `esp_audio_hw_eq_set_band_para()`.
+- Restricted `CONFIG_CODEC_ZL38063_SUPPORT` in Kconfig to Xtensa targets.
+- Clarified `esp_codec_dev_read()` partial-buffer behavior on timeout and `es8311`/`es8388`/`es8389` PA GPIO constraints in header comments.
 
 ## v2.0.0-rc2
 

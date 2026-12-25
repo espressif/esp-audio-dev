@@ -587,11 +587,78 @@ static void esp32_es8388_teardown(es8388_dev_ctx_t *ctx)
     ut_i2s_deinit(0);
 }
 
-static void test_codec_dev_using_esp32_es8388_record_and_playback(void)
+static void esp32_es8388_run_duplex_rw(es8388_dev_ctx_t *ctx, uint8_t bits_per_sample, int duration_s)
 {
-    es8388_dev_ctx_t ctx = {0};
-    esp32_es8388_setup(&ctx);
+    esp_codec_dev_sample_info_t fs = {
+        .sample_rate = 48000,
+        .channel = 2,
+        .bits_per_sample = bits_per_sample,
+        .channel_mask = BIT(0) | BIT(1),
+        .mclk_multiple = 256,
+    };
 
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->play_dev, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->record_dev, &fs));
+    esp_codec_dev_sleep(100);
+
+    const int chunk_size = fs.sample_rate * fs.channel * (fs.bits_per_sample >> 3) / 20;
+    uint8_t *data = (uint8_t *)malloc(chunk_size);
+    TEST_ASSERT_NOT_NULL(data);
+
+    int limit_size = duration_s * fs.sample_rate * fs.channel * (fs.bits_per_sample >> 3);
+    int got_size = 0;
+
+    while (got_size < limit_size) {
+        TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read(ctx->record_dev, data, chunk_size));
+        if (bits_per_sample == 16) {
+            test_print_pcm_s16_head(data, 4);
+        }
+        TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_write(ctx->play_dev, data, chunk_size));
+
+        if (bits_per_sample == 16) {
+            const int16_t *pcm = (const int16_t *)data;
+            int sample_num = chunk_size / sizeof(int16_t);
+            int16_t max_sample = INT16_MIN;
+            int16_t min_sample = INT16_MAX;
+            for (int i = 0; i < sample_num; i++) {
+                if (pcm[i] > max_sample) {
+                    max_sample = pcm[i];
+                }
+                if (pcm[i] < min_sample) {
+                    min_sample = pcm[i];
+                }
+            }
+            TEST_ASSERT(max_sample > min_sample);
+        } else {
+            const int32_t *pcm = (const int32_t *)data;
+            int sample_num = chunk_size / sizeof(int32_t);
+            int32_t max_sample = INT32_MIN;
+            int32_t min_sample = INT32_MAX;
+            for (int i = 0; i < sample_num; i++) {
+                if (pcm[i] > max_sample) {
+                    max_sample = pcm[i];
+                }
+                if (pcm[i] < min_sample) {
+                    min_sample = pcm[i];
+                }
+            }
+            TEST_ASSERT(max_sample > min_sample);
+        }
+        got_size += chunk_size;
+    }
+
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->play_dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->record_dev));
+    free(data);
+}
+
+static void esp32_es8388_check_mute_close_reopen(es8388_dev_ctx_t *ctx)
+{
+    enum {
+        ES8388_REG_ADCCONTROL7 = 0x0f,
+        ES8388_REG_DACCONTROL3 = 0x19,
+        ES8388_MUTE_BIT = 0x04,
+    };
     esp_codec_dev_sample_info_t fs = {
         .sample_rate = 48000,
         .channel = 2,
@@ -599,65 +666,88 @@ static void test_codec_dev_using_esp32_es8388_record_and_playback(void)
         .channel_mask = BIT(0) | BIT(1),
         .mclk_multiple = 256,
     };
+    int reg = 0;
 
-    int ret = esp_codec_dev_open(ctx.play_dev, &fs);
-    TEST_ESP_OK(ret);
-    fs.bits_per_sample = 32;
-    ret = esp_codec_dev_open(ctx.record_dev, &fs);
-    TEST_ESP_OK(ret);
-    esp_codec_dev_sleep(1000);
-    esp_codec_dev_close(ctx.play_dev);
-    esp_codec_dev_sleep(100);
-    fs.bits_per_sample = 32;
-    ret = esp_codec_dev_open(ctx.play_dev, &fs);
-    TEST_ESP_OK(ret);
-    esp_codec_dev_close(ctx.record_dev);
-    esp_codec_dev_sleep(100);
-    fs.bits_per_sample = 16;
-    ret = esp_codec_dev_open(ctx.record_dev, &fs);
-    TEST_ESP_OK(ret);
-    esp_codec_dev_close(ctx.play_dev);
-    esp_codec_dev_sleep(100);
-    fs.bits_per_sample = 16;
-    ret = esp_codec_dev_open(ctx.play_dev, &fs);
-    TEST_ESP_OK(ret);
-    esp_codec_dev_sleep(100);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->play_dev, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->record_dev, &fs));
 
-    const int chunk_size = fs.sample_rate * fs.channel * (fs.bits_per_sample >> 3) / 20;
-    uint8_t *data = (uint8_t *)malloc(chunk_size);
-    TEST_ASSERT_NOT_NULL(data);
+    /* Verify mute/unmute updates DACCONTROL3 and ADCCONTROL7 mute bits on real hardware */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_mute(ctx->play_dev, true));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(ES8388_MUTE_BIT, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_mute(ctx->play_dev, false));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
 
-    int limit_size = 5 * fs.sample_rate * fs.channel * (fs.bits_per_sample >> 3);
-    int got_size = 0;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->record_dev, ES8388_REG_ADCCONTROL7, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_in_mute(ctx->record_dev, true));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->record_dev, ES8388_REG_ADCCONTROL7, &reg));
+    TEST_ASSERT_EQUAL(ES8388_MUTE_BIT, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_in_mute(ctx->record_dev, false));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->record_dev, ES8388_REG_ADCCONTROL7, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
 
-    while (got_size < limit_size) {
-        ret = esp_codec_dev_read(ctx.record_dev, data, chunk_size);
-        TEST_ESP_OK(ret);
-        test_print_pcm_s16_head(data, 4);
-        ret = esp_codec_dev_write(ctx.play_dev, data, chunk_size);
-        TEST_ESP_OK(ret);
+    /* Close mutes both paths; reopen with unmuted app state must clear mute bits */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->play_dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->record_dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(ES8388_MUTE_BIT, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->record_dev, ES8388_REG_ADCCONTROL7, &reg));
+    TEST_ASSERT_EQUAL(ES8388_MUTE_BIT, reg & ES8388_MUTE_BIT);
 
-        int16_t *pcm = (int16_t *)data;
-        int sample_num = chunk_size / sizeof(int16_t);
-        int max_sample = INT16_MIN;
-        int min_sample = INT16_MAX;
-        for (int i = 0; i < sample_num; i++) {
-            if (pcm[i] > max_sample) {
-                max_sample = pcm[i];
-            }
-            if (pcm[i] < min_sample) {
-                min_sample = pcm[i];
-            }
-        }
-        TEST_ASSERT(max_sample > min_sample);
-        got_size += chunk_size;
-    }
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->play_dev, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->record_dev, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->record_dev, ES8388_REG_ADCCONTROL7, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
 
-    ret = esp_codec_dev_close(ctx.play_dev);
-    TEST_ESP_OK(ret);
-    ret = esp_codec_dev_close(ctx.record_dev);
-    TEST_ESP_OK(ret);
-    free(data);
+    /* Muted state across close -> reopen must stay muted until explicitly unmuted */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_mute(ctx->play_dev, true));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->play_dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx->play_dev, &fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(ES8388_MUTE_BIT, reg & ES8388_MUTE_BIT);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_set_out_mute(ctx->play_dev, false));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_read_reg(ctx->play_dev, ES8388_REG_DACCONTROL3, &reg));
+    TEST_ASSERT_EQUAL(0, reg & ES8388_MUTE_BIT);
+
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->play_dev));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx->record_dev));
+}
+
+static void test_codec_dev_using_esp32_es8388_record_and_playback(void)
+{
+    es8388_dev_ctx_t ctx = {0};
+    esp32_es8388_setup(&ctx);
+
+    esp_codec_dev_sample_info_t fs_16 = {
+        .sample_rate = 48000,
+        .channel = 2,
+        .bits_per_sample = 16,
+        .channel_mask = BIT(0) | BIT(1),
+        .mclk_multiple = 256,
+    };
+    esp_codec_dev_sample_info_t fs_32 = fs_16;
+    fs_32.bits_per_sample = 32;
+
+    /* On I2S HW v1 (ESP32), slot_bit must match data_bit so mismatched 16-bit/32-bit duplex must be rejected. */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx.play_dev, &fs_16));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_SUPPORT, esp_codec_dev_open(ctx.record_dev, &fs_32));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx.play_dev));
+
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(ctx.play_dev, &fs_32));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_SUPPORT, esp_codec_dev_open(ctx.record_dev, &fs_16));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(ctx.play_dev));
+
+    /* Matched-width full-duplex read/write for both 32-bit and 16-bit, plus mute/close/reopen */
+    esp32_es8388_run_duplex_rw(&ctx, 32, 2);
+    esp32_es8388_run_duplex_rw(&ctx, 16, 2);
+    esp32_es8388_check_mute_close_reopen(&ctx);
+
     esp32_es8388_teardown(&ctx);
 }
 

@@ -88,7 +88,8 @@ typedef struct {
  * @brief  Codec SPI configuration
  */
 typedef struct {
-    uint8_t   spi_port;     /*!< SPI port, this port need pre-installed by other modules */
+    uint8_t   spi_port;     /*!< SPI host port (SPI2_HOST / SPI3_HOST; SPI1_HOST is rejected, 0 is not mapped to SPI2_HOST).
+                                 This port needs to be pre-installed by other modules */
     int16_t   cs_pin;       /*!< SPI CS GPIO pin setting */
     uint32_t  clock_speed;  /*!< SPI clock in Hz (use 1 MHz if set to 0) */
 } audio_codec_spi_cfg_t;
@@ -147,7 +148,8 @@ typedef struct {
  *        "-u audio_codec_desc_<codec_name>".
  * @note  cfg_size must be non-zero. It may equal sizeof(audio_codec_cfg_t).
  *        When it does and build_fn is NULL, audio_codec_new() passes the buffer to create_fn as-is.
- *        When it does and build_fn is set, only the audio_codec_cfg_t path is used (no chip-cfg pass-through).
+ *        When it does and build_fn is set, only the audio_codec_cfg_t path is used (no chip-cfg pass-through);
+ *        if callers also pass the chip struct directly to audio_codec_new(), its layout must match audio_codec_cfg_t.
  * @note  create_fn must copy any needed fields out of cfg. On the audio_codec_cfg_t path the
  *        chip cfg buffer is released immediately after create_fn returns.
  *

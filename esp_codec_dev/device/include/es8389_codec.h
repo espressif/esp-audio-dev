@@ -19,10 +19,14 @@ extern "C" {
 
 /**
  * @brief  ES8389 codec configuration
+ *
+ * @note  For instances that do not control a PA (such as ADC-only use), leave
+ *        `gpio_if = NULL` and `pa_cfg.pa_pin = -1` (when `gpio_if` is non-NULL,
+ *        a zero-initialized `pa_pin = 0` drives GPIO0).
  */
 typedef struct {
     const audio_codec_ctrl_if_t *ctrl_if;  /*!< Codec Control interface */
-    const audio_codec_gpio_if_t *gpio_if;  /*!< Codec GPIO interface */
+    const audio_codec_gpio_if_t *gpio_if;  /*!< Codec GPIO interface (optional; used only for PA control) */
     audio_hw_sys_cfg_t           sys_cfg;  /*!< System clock configuration */
     audio_hw_adc_cfg_t           adc_cfg;  /*!< ADC / microphone configuration */
     audio_hw_dac_cfg_t           dac_cfg;  /*!< DAC configuration for internal loopback */
@@ -31,6 +35,11 @@ typedef struct {
 
 /**
  * @brief  New ES8389 codec interface
+ *
+ * @note  When creating a second instance on the same control interface, do not
+ *        pass a valid `pa_cfg.pa_pin` with `gpio_if != NULL` while another
+ *        instance may have the PA enabled, because setup initializes the PA pin
+ *        to its disabled level.
  *
  * @param[in]  codec_cfg  ES8389 codec configuration
  *

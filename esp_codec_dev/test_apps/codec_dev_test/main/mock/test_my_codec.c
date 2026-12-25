@@ -820,6 +820,8 @@ static void test_esp_codec_dev_hw_proc_wrong_arg(void)
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_eq_set_cfg(NULL, NULL));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_eq_set_cfg(dev, NULL));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_eq_set_band_para(NULL, NULL, 0));
+    esp_audio_hw_eq_para_t eq_invalid_band = {.gain = 0, .frequency = 1000};
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_eq_set_band_para(dev, &eq_invalid_band, -1));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_line_enable_in(NULL, true));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_auto_mute_enable(NULL, true));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_INVALID_ARG, esp_audio_hw_auto_mute_set_cfg(NULL, NULL));

@@ -37,6 +37,7 @@ static int _gpio_cfg(int16_t gpio, audio_gpio_dir_t dir, audio_gpio_mode_t mode)
 static int _gpio_set(int16_t gpio, bool high)
 {
     ESP_RETURN_ON_FALSE(gpio >= 0, ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid gpio");
+    /* Pins >= GPIO_NUM_MAX are routed through esp_io_expander's GPIO wrapper when enabled. */
     int ret = gpio_set_level((gpio_num_t)gpio, high ? 1 : 0);
     return ret == 0 ? ESP_CODEC_DEV_OK : ESP_CODEC_DEV_DRV_ERR;
 }
@@ -46,6 +47,7 @@ static bool _gpio_get(int16_t gpio)
     if (gpio < 0) {
         return false;
     }
+    /* Pins >= GPIO_NUM_MAX are routed through esp_io_expander's GPIO wrapper when enabled. */
     return (bool)gpio_get_level((gpio_num_t)gpio);
 }
 

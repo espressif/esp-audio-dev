@@ -7,6 +7,8 @@
 
 #include <string.h>
 
+#include "driver/i2s_std.h"
+#include "driver/spi_common.h"
 #include "unity.h"
 
 #include "audio_codec_ctrl_if.h"
@@ -14,13 +16,16 @@
 #include "audio_codec_gpio_if.h"
 #include "audio_codec_if.h"
 #include "audio_hw_base.h"
+#include "esp_audio_hw_vad.h"
 #include "es7210_adc.h"
 #include "es7243_adc.h"
 #include "es7243e_adc.h"
 #include "es8311_codec.h"
 #include "es8389_codec.h"
 #include "cjc8910_codec.h"
+#include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
+#include "my_codec.h"
 
 #define TEST_CTRL_REG_COUNT              (256)
 #define TEST_ES8389_CLK_REG05            (0x05)
@@ -1393,13 +1398,15 @@ TEST_CASE("es8388 - disable mute failure still allows reopen to restore PA", "[m
 
 #if CONFIG_CODEC_AW88298_SUPPORT
 static uint16_t s_aw88298_regs[TEST_CTRL_REG_COUNT];
+static int16_t s_aw88298_test_reset_pin = 6;
 
 static int _aw88298_fail_if_in_reset_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len,
                                            void *data, int data_len)
 {
     (void)ctrl;
     (void)reg_len;
-    if (s_mock_gpio_ctx && s_mock_gpio_ctx->pin_level[6] == false) {
+    if (s_mock_gpio_ctx && s_aw88298_test_reset_pin >= 0 &&
+        s_mock_gpio_ctx->pin_level[s_aw88298_test_reset_pin] == false) {
         return ESP_CODEC_DEV_WRITE_FAIL;
     }
     if (data == NULL || reg < 0 || reg >= TEST_CTRL_REG_COUNT || data_len != 2) {
@@ -1414,7 +1421,8 @@ static int _aw88298_fail_if_in_reset_read(const audio_codec_ctrl_if_t *ctrl, int
 {
     (void)ctrl;
     (void)reg_len;
-    if (s_mock_gpio_ctx && s_mock_gpio_ctx->pin_level[6] == false) {
+    if (s_mock_gpio_ctx && s_aw88298_test_reset_pin >= 0 &&
+        s_mock_gpio_ctx->pin_level[s_aw88298_test_reset_pin] == false) {
         return ESP_CODEC_DEV_READ_FAIL;
     }
     if (data == NULL || reg < 0 || reg >= TEST_CTRL_REG_COUNT || data_len != 2) {
@@ -1424,12 +1432,13 @@ static int _aw88298_fail_if_in_reset_read(const audio_codec_ctrl_if_t *ctrl, int
     return ESP_CODEC_DEV_OK;
 }
 
-static void test_aw88298_close_after_disable_with_reset_pin(void)
+static void _aw88298_verify_reopen_with_reset_pin(int16_t reset_pin)
 {
     memset(s_aw88298_regs, 0, sizeof(s_aw88298_regs));
     test_mock_gpio_t gpio = {0};
     gpio.base.setup = _tracked_gpio_setup;
     gpio.base.set = _tracked_gpio_set;
+    s_aw88298_test_reset_pin = reset_pin;
     s_mock_gpio_ctx = &gpio;
 
     test_codec_ctrl_t ctrl = {0};
@@ -1439,23 +1448,219 @@ static void test_aw88298_close_after_disable_with_reset_pin(void)
     aw88298_codec_cfg_t cfg = {
         .ctrl_if = &ctrl.base,
         .gpio_if = &gpio.base,
-        .reset_cfg = {.reset_pin = 6, .reset_active_low = true},
+        .reset_cfg = {.reset_pin = reset_pin, .reset_active_low = true},
     };
     const audio_codec_if_t *codec = aw88298_codec_new(&cfg);
     TEST_ASSERT_NOT_NULL(codec);
-    TEST_ASSERT_TRUE(gpio.pin_level[6]);
+    TEST_ASSERT_GREATER_THAN_INT(0, gpio.setup_count);
+    TEST_ASSERT_EQUAL_INT(reset_pin, gpio.last_pin);
+    TEST_ASSERT_TRUE(gpio.pin_level[reset_pin]);
 
-    TEST_ESP_OK(codec->dac_if->ops.enable(codec, true));
-    TEST_ESP_OK(codec->dac_if->ops.enable(codec, false));
-    TEST_ASSERT_FALSE(gpio.pin_level[6]);
+    const audio_codec_data_if_t *data_if = my_codec_data_new();
+    TEST_ASSERT_NOT_NULL(data_if);
+    esp_codec_dev_cfg_t dev_cfg = {
+        .codec_if = codec,
+        .data_if = data_if,
+        .dev_type = ESP_CODEC_DEV_TYPE_OUT,
+    };
+    esp_codec_dev_handle_t dev = esp_codec_dev_new(&dev_cfg);
+    TEST_ASSERT_NOT_NULL(dev);
 
-    TEST_ESP_OK(codec->hw_base.close(&codec->hw_base));
+    esp_codec_dev_sample_info_t fs1 = {.sample_rate = 16000, .bits_per_sample = 16, .channel = 2};
+    TEST_ESP_OK(esp_codec_dev_open(dev, &fs1));
+    TEST_ASSERT_TRUE(gpio.pin_level[reset_pin]);
+    TEST_ASSERT_EQUAL_HEX8(0x03, ((const uint8_t *)&s_aw88298_regs[0x06])[1]);
+
+    TEST_ESP_OK(esp_codec_dev_close(dev));
+    TEST_ASSERT_TRUE(gpio.pin_level[reset_pin]);
+
+    esp_codec_dev_sample_info_t fs2 = {.sample_rate = 48000, .bits_per_sample = 24, .channel = 2};
+    TEST_ESP_OK(esp_codec_dev_open(dev, &fs2));
+    TEST_ASSERT_TRUE(gpio.pin_level[reset_pin]);
+    TEST_ASSERT_EQUAL_HEX8(0x98, ((const uint8_t *)&s_aw88298_regs[0x06])[1]);
+
+    esp_codec_dev_delete(dev);
     audio_codec_delete_codec_if(codec);
+    audio_codec_delete_data_if(data_if);
     s_mock_gpio_ctx = NULL;
 }
 
-TEST_CASE("aw88298 - close after disable skips I2C stop while chip held in reset", "[mock][bus_if][codec]")
+TEST_CASE("aw88298 - reopen keeps reset pin released and supports gpio0", "[mock][bus_if][codec]")
 {
-    test_aw88298_close_after_disable_with_reset_pin();
+    _aw88298_verify_reopen_with_reset_pin(6);
+    _aw88298_verify_reopen_with_reset_pin(0);
 }
 #endif  /* CONFIG_CODEC_AW88298_SUPPORT */
+
+#if CONFIG_CODEC_TAS5805M_SUPPORT
+static int _tas5805m_nop_write(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len,
+                               void *data, int data_len)
+{
+    (void)ctrl;
+    (void)reg;
+    (void)reg_len;
+    (void)data;
+    (void)data_len;
+    return ESP_CODEC_DEV_OK;
+}
+
+static int _tas5805m_nop_read(const audio_codec_ctrl_if_t *ctrl, int reg, int reg_len,
+                              void *data, int data_len)
+{
+    (void)ctrl;
+    (void)reg;
+    (void)reg_len;
+    if (data != NULL && data_len > 0) {
+        memset(data, 0, (size_t)data_len);
+    }
+    return ESP_CODEC_DEV_OK;
+}
+
+TEST_CASE("tas5805m - reset pin 0 triggers reset pulse", "[mock][bus_if][codec]")
+{
+    test_mock_gpio_t gpio = {0};
+    gpio.base.setup = _tracked_gpio_setup;
+    gpio.base.set = _tracked_gpio_set;
+    s_mock_gpio_ctx = &gpio;
+
+    test_codec_ctrl_t ctrl = {0};
+    test_codec_ctrl_init(&ctrl, TAS5805M_CODEC_DEFAULT_ADDR);
+    ctrl.base.write_reg = _tas5805m_nop_write;
+    ctrl.base.read_reg = _tas5805m_nop_read;
+    tas5805m_codec_cfg_t cfg = {
+        .ctrl_if = &ctrl.base,
+        .gpio_if = &gpio.base,
+        .reset_cfg = {.reset_pin = 0, .reset_active_low = true},
+    };
+    const audio_codec_if_t *codec = tas5805m_codec_new(&cfg);
+    TEST_ASSERT_NOT_NULL(codec);
+    TEST_ASSERT_GREATER_THAN_INT(0, gpio.setup_count);
+    TEST_ASSERT_EQUAL_INT(0, gpio.last_pin);
+    TEST_ASSERT_TRUE(gpio.pin_level[0]);
+
+    audio_codec_delete_codec_if(codec);
+    s_mock_gpio_ctx = NULL;
+}
+#endif  /* CONFIG_CODEC_TAS5805M_SUPPORT */
+
+TEST_CASE("spi ctrl rejects SPI1_HOST", "[mock][bus_if][spi]")
+{
+    audio_codec_spi_cfg_t spi_cfg = {
+        .spi_port = SPI1_HOST,
+        .cs_pin = 10,
+        .clock_speed = 1000000,
+    };
+    TEST_ASSERT_NULL(audio_codec_new_spi_ctrl(&spi_cfg));
+}
+
+TEST_CASE("vad init ignores unowned pre-enabled I2S and protects active stream", "[mock][bus_if][vad]")
+{
+    i2s_chan_handle_t tx_chan = NULL;
+    i2s_chan_handle_t rx_chan = NULL;
+    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+    TEST_ESP_OK(i2s_new_channel(&chan_cfg, &tx_chan, &rx_chan));
+
+    i2s_std_config_t std_cfg = {
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(48000),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .gpio_cfg = {
+            .mclk = I2S_GPIO_UNUSED,
+            .bclk = I2S_GPIO_UNUSED,
+            .ws = I2S_GPIO_UNUSED,
+            .dout = I2S_GPIO_UNUSED,
+            .din = I2S_GPIO_UNUSED,
+        },
+    };
+    TEST_ESP_OK(i2s_channel_init_std_mode(tx_chan, &std_cfg));
+    TEST_ESP_OK(i2s_channel_init_std_mode(rx_chan, &std_cfg));
+    /* Pre-enable both channels without opening any codec_dev stream (e.g. board init). */
+    TEST_ESP_OK(i2s_channel_enable(tx_chan));
+    TEST_ESP_OK(i2s_channel_enable(rx_chan));
+
+    audio_codec_i2s_cfg_t dac_i2s_cfg = {
+        .port = I2S_NUM_0,
+        .tx_handle = tx_chan,
+    };
+    audio_codec_i2s_cfg_t adc_i2s_cfg = {
+        .port = I2S_NUM_0,
+        .rx_handle = rx_chan,
+        .tx_handle = tx_chan,
+    };
+    const audio_codec_data_if_t *dac_data = audio_codec_new_i2s_data(&dac_i2s_cfg);
+    const audio_codec_data_if_t *adc_data = audio_codec_new_i2s_data(&adc_i2s_cfg);
+    TEST_ASSERT_NOT_NULL(dac_data);
+    TEST_ASSERT_NOT_NULL(adc_data);
+
+    const audio_codec_ctrl_if_t *ctrl = my_codec_ctrl_new();
+    const audio_codec_gpio_if_t *gpio = audio_codec_new_gpio();
+    TEST_ASSERT_NOT_NULL(ctrl);
+    TEST_ASSERT_NOT_NULL(gpio);
+    my_codec_cfg_t codec_cfg = {
+        .ctrl_if = ctrl,
+        .gpio_if = gpio,
+    };
+    const audio_codec_if_t *dac_codec = my_codec_new(&codec_cfg);
+    const audio_codec_if_t *adc_codec = my_codec_new(&codec_cfg);
+    TEST_ASSERT_NOT_NULL(dac_codec);
+    TEST_ASSERT_NOT_NULL(adc_codec);
+
+    esp_codec_dev_cfg_t dac_cfg = {
+        .dev_type = ESP_CODEC_DEV_TYPE_OUT,
+        .codec_if = dac_codec,
+        .data_if = dac_data,
+    };
+    esp_codec_dev_cfg_t adc_cfg = {
+        .dev_type = ESP_CODEC_DEV_TYPE_IN,
+        .codec_if = adc_codec,
+        .data_if = adc_data,
+    };
+    esp_codec_dev_handle_t dac_dev = esp_codec_dev_new(&dac_cfg);
+    esp_codec_dev_handle_t adc_dev = esp_codec_dev_new(&adc_cfg);
+    TEST_ASSERT_NOT_NULL(dac_dev);
+    TEST_ASSERT_NOT_NULL(adc_dev);
+
+    /* Unowned pre-enabled 48 kHz I2S must not block 16 kHz VAD initialization. */
+    esp_audio_hw_vad_cfg_t vad_16k = ESP_AUDIO_HW_VAD_CFG_DEFAULT();
+    vad_16k.sample_rate = 16000;
+    vad_16k.bits_per_sample = 16;
+    vad_16k.channel_num = 2;
+    vad_16k.ref_clk_hz = 16000U * 256U;
+    TEST_ESP_OK(esp_audio_hw_vad_init(adc_dev, &vad_16k));
+
+    /* Once a peer codec_dev stream is open and running at 48 kHz, a mismatched
+     * VAD rate must still be rejected while a matching rate is accepted. */
+    esp_codec_dev_sample_info_t dac_fs = {
+        .sample_rate = 48000,
+        .bits_per_sample = 16,
+        .channel = 2,
+        .channel_mask = 0x03,
+        .mclk_multiple = 256,
+    };
+    TEST_ESP_OK(esp_codec_dev_open(dac_dev, &dac_fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_WRONG_STATE, esp_audio_hw_vad_init(adc_dev, &vad_16k));
+
+    esp_audio_hw_vad_cfg_t vad_48k = vad_16k;
+    vad_48k.sample_rate = 48000;
+    vad_48k.ref_clk_hz = 48000U * 256U;
+    TEST_ESP_OK(esp_audio_hw_vad_init(adc_dev, &vad_48k));
+
+    TEST_ESP_OK(esp_codec_dev_close(dac_dev));
+    esp_codec_dev_delete(adc_dev);
+    esp_codec_dev_delete(dac_dev);
+    audio_codec_delete_codec_if(adc_codec);
+    audio_codec_delete_codec_if(dac_codec);
+    audio_codec_delete_ctrl_if(ctrl);
+    audio_codec_delete_gpio_if(gpio);
+    audio_codec_delete_data_if(adc_data);
+    audio_codec_delete_data_if(dac_data);
+
+    i2s_chan_info_t info = {0};
+    if (i2s_channel_get_info(rx_chan, &info) == ESP_OK && info.is_enabled) {
+        TEST_ESP_OK(i2s_channel_disable(rx_chan));
+    }
+    if (i2s_channel_get_info(tx_chan, &info) == ESP_OK && info.is_enabled) {
+        TEST_ESP_OK(i2s_channel_disable(tx_chan));
+    }
+    TEST_ESP_OK(i2s_del_channel(rx_chan));
+    TEST_ESP_OK(i2s_del_channel(tx_chan));
+}

@@ -53,6 +53,11 @@ esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *codec_dev_cfg);
 /**
  * @brief  Open codec device
  *
+ * @note  Calling this API on an already-open device with the same normalized
+ *        sample format is a no-op and returns ESP_CODEC_DEV_OK. Calling it with
+ *        a different format keeps the active format unchanged and returns
+ *        ESP_CODEC_DEV_WRONG_STATE; call esp_codec_dev_close() before reopening.
+ *
  * @param[in]  codec  Codec device handle
  * @param[in]  fs     Audio sample information
  *
@@ -60,7 +65,8 @@ esp_codec_dev_handle_t esp_codec_dev_new(esp_codec_dev_cfg_t *codec_dev_cfg);
  *       - ESP_CODEC_DEV_OK           Open success
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
  *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support or driver not ready yet
- *       - ESP_CODEC_DEV_WRONG_STATE  A previous shutdown is incomplete or the channel is in use
+ *       - ESP_CODEC_DEV_WRONG_STATE  A previous shutdown is incomplete, the channel is in use,
+ *                                    or the device is already open with a different format
  */
 int esp_codec_dev_open(esp_codec_dev_handle_t codec, esp_codec_dev_sample_info_t *fs);
 
@@ -190,6 +196,8 @@ int esp_codec_dev_set_adc_label(esp_codec_dev_handle_t codec, const char *label)
  * @note  If software data layout conversion is enabled by esp_codec_dev_set_data_layout()
  *        or esp_codec_dev_set_data_layout_label(), len must be a multiple of one
  *        destination frame: channel count in the configured memory layout times bytes per sample.
+ * @note  Only ESP_CODEC_DEV_OK guarantees that all @p len bytes have been filled;
+ *        on timeout or error, partial bytes may have been written to @p data.
  *
  * @param[in]   codec  Codec device handle
  * @param[out]  data   Data to be read
@@ -200,6 +208,8 @@ int esp_codec_dev_set_adc_label(esp_codec_dev_handle_t codec, const char *label)
  *       - ESP_CODEC_DEV_INVALID_ARG  Invalid arguments
  *       - ESP_CODEC_DEV_NOT_SUPPORT  Codec not support
  *       - ESP_CODEC_DEV_WRONG_STATE  Driver not open yet
+ *       - ESP_CODEC_DEV_TIMEOUT      Read timed out before @p len bytes were available
+ *       - ESP_CODEC_DEV_DRV_ERR      Underlying data interface read failed
  */
 int esp_codec_dev_read(esp_codec_dev_handle_t codec, void *data, int len);
 

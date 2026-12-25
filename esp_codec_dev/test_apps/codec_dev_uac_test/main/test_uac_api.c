@@ -1004,9 +1004,25 @@ static void test_uac_mock_disconnect_closes_both_handles_and_chunks_writes(void)
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(dev, &fs_hi));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(dev));
     m->many_alts = false;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_NOT_SUPPORT, esp_codec_dev_open(dev, &fs_hi));
 
+    /* Close/uninstall must report underlying uac_host_device_close failures and retain handles for retry */
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(dev, &fs));
+    m->close_ret = ESP_FAIL;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_DRV_ERR, esp_codec_dev_close(dev));
+    TEST_ASSERT_EQUAL_INT(2, m->open_count);
+    m->close_ret = ESP_OK;
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_close(dev));
+    TEST_ASSERT_EQUAL_INT(0, m->open_count);
+
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_open(dev, &fs));
+    m->close_ret = ESP_FAIL;
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_del_dev(dev));
+    TEST_ASSERT_EQUAL_INT(2, m->open_count);
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_DRV_ERR, esp_codec_dev_uac_uninstall());
+    m->close_ret = ESP_OK;
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_uninstall());
+    TEST_ASSERT_EQUAL_INT(0, m->open_count);
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_install(&mgr_cfg));
     TEST_ASSERT_EQUAL(ESP_CODEC_DEV_OK, esp_codec_dev_uac_uninstall());
 
