@@ -272,7 +272,13 @@ static int _i2s_data_enable_self_duplex(i2s_data_t *i2s_data, bool enable)
     if (second_ret != ESP_CODEC_DEV_OK) {
         bool was_enabled = first_is_playback ? tx.is_enabled : rx.is_enabled;
         if (enable && !was_enabled) {
-            i2s_data_hw_enable(i2s_data, first_is_playback, false);
+            (void)i2s_data_hw_enable(i2s_data, first_is_playback, false);
+        } else if (!enable && was_enabled) {
+            if (i2s_data_hw_enable(i2s_data, first_is_playback, true) != ESP_CODEC_DEV_OK) {
+                _get_stream_state(i2s_data, first_is_playback)->req_enable = false;
+            }
+        } else if (!enable) {
+            _get_stream_state(i2s_data, first_is_playback)->req_enable = false;
         }
         return second_ret;
     }
@@ -403,6 +409,8 @@ static int _i2s_data_read(const audio_codec_data_if_t *h, uint8_t *data, int siz
     if (rx_chan == NULL) {
         return ESP_CODEC_DEV_DRV_ERR;
     }
+    /* Dynamic duplex reconfiguration briefly disables a peer channel; return silence so
+     * active capture tasks ride through the reconfiguration window instead of aborting. */
     if (!_is_enabled(rx_chan)) {
         memset(data, 0, size);
         ESP_LOGW(TAG, "Read requested from a disabled channel");
@@ -469,6 +477,8 @@ static int _i2s_data_write(const audio_codec_data_if_t *h, uint8_t *data, int si
     if (tx_chan == NULL) {
         return ESP_CODEC_DEV_DRV_ERR;
     }
+    /* Dynamic duplex reconfiguration briefly disables a peer channel; drop and pace so
+     * active playback tasks ride through the reconfiguration window instead of aborting. */
     if (!_is_enabled(tx_chan)) {
         ESP_LOGW(TAG, "Write requested to a disabled channel");
         esp_codec_dev_sleep(DISABLED_CHAN_SLEEP_MS);
@@ -585,8 +595,8 @@ static int _i2s_data_get_fmt(const audio_codec_data_if_t *h, esp_codec_dev_type_
     return ret;
 }
 
-/* A board can start I2S before creating a codec device. Check the hardware
- * under the port lock, since cached formats also survive a stream close. */
+/* Return the format of a running codec_dev I2S stream on the port group, or
+ * ESP_CODEC_DEV_NOT_FOUND when only idle or board-pre-enabled channels exist. */
 int codec_dev_i2s_get_active_fmt(const audio_codec_data_if_t *h, esp_codec_dev_sample_info_t *fs)
 {
     if (h->set_fmt != _i2s_data_set_fmt) {
@@ -612,11 +622,15 @@ int codec_dev_i2s_get_active_fmt(const audio_codec_data_if_t *h, esp_codec_dev_s
                 ret = ESP_CODEC_DEV_DRV_ERR;
                 goto done;
             }
+            bool kept_running = _should_keep_running(cur, playback) || (stream->auto_paired && _should_keep_running(cur, !playback));
             if (!info.is_enabled) {
-                if (_should_keep_running(cur, playback)) {
+                if (kept_running) {
                     ret = ESP_CODEC_DEV_WRONG_STATE;
                     goto done;
                 }
+                continue;
+            }
+            if (!kept_running) {
                 continue;
             }
             ret = ESP_CODEC_DEV_WRONG_STATE;  /* A running slave alone cannot supply MCLK. */

@@ -365,14 +365,16 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
                         dev->fs.channel == verified_fs.channel &&
                         dev->fs.channel_mask == verified_fs.channel_mask &&
                         dev->fs.bits_per_sample == verified_fs.bits_per_sample &&
-                        dev->fs.mclk_multiple == verified_fs.mclk_multiple);
+                        (dev->fs.mclk_multiple == verified_fs.mclk_multiple ||
+                         dev->req_mclk_multiple == verified_fs.mclk_multiple));
         if (same_fs) {
             ESP_LOGI(TAG, "Codec device is already open");
-        } else {
-            ESP_LOGW(TAG, "Codec device is already open with a different format; keeping active format");
+            return ESP_CODEC_DEV_OK;
         }
-        return ESP_CODEC_DEV_OK;
+        ESP_LOGE(TAG, "Codec device is already open with a different format; close it before reopening");
+        return ESP_CODEC_DEV_WRONG_STATE;
     }
+    int req_mclk_multiple = verified_fs.mclk_multiple;
     bool data_if_enabled = false;
     bool adc_enabled = false;
     bool dac_enabled = false;
@@ -480,6 +482,7 @@ int esp_codec_dev_open(esp_codec_dev_handle_t handle, esp_codec_dev_sample_info_
         ESP_LOGW(TAG, "Failed to apply initial volume or mute, ret=0x%x", (unsigned)vol_ret);
     }
     dev->fs = verified_fs;
+    dev->req_mclk_multiple = req_mclk_multiple;
     if (dev->cur_map.value == 0 && data_if->get_mode) {
         esp_codec_dev_i2s_mode_t in_mode = ESP_CODEC_DEV_I2S_MODE_NONE;
         esp_codec_dev_i2s_mode_t out_mode = ESP_CODEC_DEV_I2S_MODE_NONE;
@@ -516,6 +519,7 @@ open_cleanup:
     codec_dev_clear_i2s_req(dev);
     dev->input_opened = false;
     dev->output_opened = false;
+    dev->req_mclk_multiple = 0;
     dev->set_map.value = 0;
     dev->cur_map.value = 0;
     ESP_LOGE(TAG, "Failed to open codec device, ret=0x%x", (unsigned)ret);
@@ -1263,6 +1267,7 @@ int esp_codec_dev_close(esp_codec_dev_handle_t handle)
         }
     }
     dev->output_opened = dev->input_opened = false;
+    dev->req_mclk_multiple = 0;
     dev->set_map.value = 0;
     dev->cur_map.value = 0;
 

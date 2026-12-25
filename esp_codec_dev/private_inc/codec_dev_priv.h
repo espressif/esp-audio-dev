@@ -54,6 +54,7 @@ typedef struct codec_dev_s {
     esp_codec_dev_channel_map_t  cur_map;                                     /*!< Current hardware/DMA memory map */
     esp_codec_dev_sample_info_t  fs;                                          /*!< Application sample format */
     esp_codec_dev_i2s_req_t      i2s_req;                                     /*!< Active I2S bus requirements requested by codec */
+    int                          req_mclk_multiple;                           /*!< Normalized requested MCLK multiple before bus alignment */
     codec_dev_mirror_handle_t    mirror;                                      /*!< Optional input mirror */
 
     /* A registered map query always has a resolve callback, so it carries its own validity.

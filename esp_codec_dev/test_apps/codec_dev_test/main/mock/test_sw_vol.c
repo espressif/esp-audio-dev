@@ -514,10 +514,11 @@ static void test_sw_vol_curve_zero_count_and_mute_plus_12db(void)
         .channel = 1,
     };
     TEST_ESP_OK(esp_codec_dev_open(dev, &fs));
-    /* Re-opening with a different format keeps the active open device without failing */
+    /* Re-opening with the same format is idempotent; a different format must fail */
+    TEST_ESP_OK(esp_codec_dev_open(dev, &fs));
     esp_codec_dev_sample_info_t diff_fs = fs;
     diff_fs.sample_rate = 16000;
-    TEST_ESP_OK(esp_codec_dev_open(dev, &diff_fs));
+    TEST_ASSERT_EQUAL(ESP_CODEC_DEV_WRONG_STATE, esp_codec_dev_open(dev, &diff_fs));
 
     /* +12 dB gain must saturate to INT16_MAX instead of wrapping */
     TEST_ESP_OK(esp_codec_dev_set_out_vol(dev, 100));

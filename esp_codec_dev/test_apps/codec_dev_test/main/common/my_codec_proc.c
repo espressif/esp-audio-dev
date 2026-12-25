@@ -83,8 +83,10 @@ static int my_codec_drc_enable(const audio_hw_base_t *h, bool enable)
     return ESP_CODEC_DEV_OK;
 }
 
-static int my_codec_eq_set_cfg(const audio_hw_base_t *h, const esp_audio_hw_eq_cfg_t *cfg)
+static int my_codec_eq_set_cfg(const audio_hw_base_t *h, esp_codec_dev_type_t dev_type,
+                               const esp_audio_hw_eq_cfg_t *cfg)
 {
+    (void)dev_type;
     my_codec_proc_state_t *proc = my_codec_get_mutable_proc_state(h);
     if (proc == NULL || cfg == NULL || cfg->para == NULL || cfg->filter_num <= 0) {
         return ESP_CODEC_DEV_INVALID_ARG;
@@ -100,8 +102,10 @@ static int my_codec_eq_set_cfg(const audio_hw_base_t *h, const esp_audio_hw_eq_c
     return ESP_CODEC_DEV_OK;
 }
 
-static int my_codec_eq_set_para(const audio_hw_base_t *h, const esp_audio_hw_eq_para_t *para, int index)
+static int my_codec_eq_set_para(const audio_hw_base_t *h, esp_codec_dev_type_t dev_type,
+                                const esp_audio_hw_eq_para_t *para, int index)
 {
+    (void)dev_type;
     my_codec_proc_state_t *proc = my_codec_get_mutable_proc_state(h);
     if (proc == NULL || para == NULL || index < 0 || index >= MY_CODEC_EQ_BAND_MAX) {
         return ESP_CODEC_DEV_INVALID_ARG;
@@ -113,8 +117,9 @@ static int my_codec_eq_set_para(const audio_hw_base_t *h, const esp_audio_hw_eq_
     return ESP_CODEC_DEV_OK;
 }
 
-static int my_codec_eq_enable(const audio_hw_base_t *h, bool enable)
+static int my_codec_eq_enable(const audio_hw_base_t *h, esp_codec_dev_type_t dev_type, bool enable)
 {
+    (void)dev_type;
     my_codec_proc_state_t *proc = my_codec_get_mutable_proc_state(h);
     if (proc == NULL) {
         return ESP_CODEC_DEV_INVALID_ARG;

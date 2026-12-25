@@ -70,10 +70,13 @@ struct esp_audio_hw_drc_t {
 typedef struct esp_audio_hw_eq_t esp_audio_hw_eq_t;
 
 struct esp_audio_hw_eq_t {
-    int (*set_band_para)(const audio_hw_base_t *h, const esp_audio_hw_eq_para_t *para, int index);  /*!< Set EQ band */
-    int (*set_cfg)(const audio_hw_base_t *h, const esp_audio_hw_eq_cfg_t *cfg);                     /*!< Set EQ config */
-    int (*enable)(const audio_hw_base_t *h, bool enable);                                           /*!< Enable or disable EQ */
-    int (*dump_info)(const audio_hw_base_t *h);                                                     /*!< Dump EQ information */
+    int (*set_band_para)(const audio_hw_base_t *h, esp_codec_dev_type_t dev_type,
+                         const esp_audio_hw_eq_para_t *para, int index);  /*!< Set EQ band */
+    int (*set_cfg)(const audio_hw_base_t *h, esp_codec_dev_type_t dev_type,
+                   const esp_audio_hw_eq_cfg_t *cfg);  /*!< Set EQ config */
+    int (*enable)(const audio_hw_base_t *h, esp_codec_dev_type_t dev_type,
+                  bool enable);                  /*!< Enable or disable EQ */
+    int (*dump_info)(const audio_hw_base_t *h);  /*!< Dump EQ information */
 };
 
 /**

@@ -49,6 +49,7 @@ typedef struct {
     bool                        last_mute;
     esp_err_t                   set_vol_ret;
     esp_err_t                   set_mute_ret;
+    esp_err_t                   close_ret;
 } mock_uac_host_state_t;
 
 mock_uac_host_state_t *mock_uac_host_state(void);

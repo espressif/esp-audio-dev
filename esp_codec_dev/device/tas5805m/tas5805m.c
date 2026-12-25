@@ -135,7 +135,7 @@ static void tas5805m_reset(audio_codec_tas5805m_t *codec)
 {
     int16_t reset_pin = codec->cfg.reset_cfg.reset_pin;
     bool reset_active_low = codec->cfg.reset_cfg.reset_active_low;
-    if (reset_pin <= 0 || codec->cfg.gpio_if == NULL) {
+    if (reset_pin < 0 || codec->cfg.gpio_if == NULL) {
         return;
     }
     codec->cfg.gpio_if->setup(reset_pin, AUDIO_GPIO_DIR_OUT, AUDIO_GPIO_MODE_FLOAT);

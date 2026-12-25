@@ -58,6 +58,9 @@ typedef struct {
 
 /**
  * @brief  Codec PA configuration
+ *
+ * @note  Must be set to -1 when unused if `gpio_if` is non-NULL; a zero-initialized
+ *        `pa_pin = 0` refers to GPIO0.
  */
 typedef struct {
     int16_t                  pa_pin;         /*!< PA chip power pin, -1 means not used */
@@ -77,6 +80,9 @@ typedef struct {
 
 /**
  * @brief  Codec reset pin configuration
+ *
+ * @note  Must be set to -1 when unused if `gpio_if` is non-NULL; a zero-initialized
+ *        `reset_pin = 0` refers to GPIO0 (which is a strapping pin on several targets).
  */
 typedef struct {
     int16_t  reset_pin;         /*!< Reset pin, -1 means not used */

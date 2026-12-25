@@ -61,10 +61,11 @@ menu "Audio Codec Device Configuration"
 
     config CODEC_ZL38063_SUPPORT
         bool "Support ZL38063 Codec Chip"
+        depends on IDF_TARGET_ARCH_XTENSA
         default n
         help
             Enable this option to support codec ZL38063.
-            ZL38063 firmware only support xtensa, don't enable for RISC-V IC.
+            ZL38063 firmware only supports Xtensa targets.
 
     config CODEC_CJC8910_SUPPORT
         bool "Support CJC8910 Codec Chip"

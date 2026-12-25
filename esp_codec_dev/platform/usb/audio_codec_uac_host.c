@@ -309,27 +309,53 @@ static uac_open_handle_t *acquire_active_handle_locked(const uac_binding_t *b, c
     return st->h_ref;
 }
 
-static esp_err_t finish_close_handle_ref(uac_open_handle_t *href, bool set_closing, bool stop_on_close)
+static bool detach_handle_ref_locked(uac_open_handle_t *href, bool check_only)
+{
+    for (int i = 0; i < s_uac.max_devices; i++) {
+        uac_device_t *dev = &s_uac.devices[i];
+        if (!dev->in_use) {
+            continue;
+        }
+        for (int r = 0; r < UAC_ROLE_MAX; r++) {
+            if (dev->role[r].h_ref == href) {
+                if (!check_only) {
+                    dev->role[r].h_ref = NULL;
+                    free_device_if_idle_locked(dev);
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static esp_err_t close_handle_ref_core(uac_open_handle_t *href, bool dec_in_flight,
+                                       bool set_closing, bool stop_on_close)
 {
     if (href == NULL) {
         return ESP_OK;
     }
     bool do_close = false;
     bool do_stop = false;
+    bool free_href = false;
     uac_host_device_handle_t raw = NULL;
 
     if (!lock_ctx_forever()) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (set_closing) {
+    if (dec_in_flight && href->in_flight > 0) {
+        href->in_flight--;
+    }
+    if (set_closing && !__atomic_load_n(&href->closing, __ATOMIC_ACQUIRE)) {
         href->stop_on_close = stop_on_close;
         __atomic_store_n(&href->closing, true, __ATOMIC_RELEASE);
     }
-    if (href->closing && href->in_flight == 0) {
+    if (__atomic_load_n(&href->closing, __ATOMIC_ACQUIRE) && href->in_flight == 0) {
         raw = href->handle;
         do_stop = href->stop_on_close;
         do_close = (raw != NULL);
         href->handle = NULL;
+        href->stop_on_close = false;
     }
     unlock_ctx();
 
@@ -340,40 +366,30 @@ static esp_err_t finish_close_handle_ref(uac_open_handle_t *href, bool set_closi
         uac_host_device_stop(raw);
     }
     esp_err_t ret = uac_host_device_close(raw);
-    free(href);
+    if (lock_ctx_forever()) {
+        if (ret == ESP_OK || ret == ESP_ERR_INVALID_ARG || ret == ESP_ERR_NOT_FOUND ||
+            !detach_handle_ref_locked(href, true)) {
+            detach_handle_ref_locked(href, false);
+            free_href = true;
+        } else {
+            href->handle = raw;
+        }
+        unlock_ctx();
+    }
+    if (free_href) {
+        free(href);
+    }
     return ret;
+}
+
+static esp_err_t finish_close_handle_ref(uac_open_handle_t *href, bool set_closing, bool stop_on_close)
+{
+    return close_handle_ref_core(href, false, set_closing, stop_on_close);
 }
 
 static void release_active_handle(uac_open_handle_t *href)
 {
-    if (href == NULL) {
-        return;
-    }
-    bool do_close = false;
-    bool do_stop = false;
-    uac_host_device_handle_t raw = NULL;
-
-    if (!lock_ctx_forever()) {
-        return;
-    }
-    if (href->in_flight > 0) {
-        href->in_flight--;
-    }
-    if (href->closing && href->in_flight == 0) {
-        raw = href->handle;
-        do_stop = href->stop_on_close;
-        do_close = (raw != NULL);
-        href->handle = NULL;
-    }
-    unlock_ctx();
-
-    if (do_close) {
-        if (do_stop) {
-            uac_host_device_stop(raw);
-        }
-        uac_host_device_close(raw);
-        free(href);
-    }
+    (void)close_handle_ref_core(href, true, false, false);
 }
 
 static bool update_role_connected_locked(uac_device_t *dev, codec_uac_role_t role,
@@ -486,8 +502,8 @@ static void device_event_cb(uac_host_device_handle_t handle, const uac_host_devi
             out_addr = dev->addr;
             out_dev_type = device_connected_type_locked(dev);
             for (int k = 0; k < UAC_ROLE_MAX; k++) {
-                close_refs[k] = dev->role[k].h_ref;
-                if (close_refs[k] != NULL) {
+                if (dev->role[k].h_ref != NULL && dev->role[k].h_ref->handle != NULL) {
+                    close_refs[k] = dev->role[k].h_ref;
                     close_refs[k]->stop_on_close = false;
                     __atomic_store_n(&close_refs[k]->closing, true, __ATOMIC_RELEASE);
                 }
@@ -981,18 +997,20 @@ static esp_err_t close_role_by_addr(const uac_binding_t *b, uint8_t addr, codec_
     }
     href = st->h_ref;
     stop_on_close = st->started;
-    st->h_ref = NULL;
     st->opened = false;
     st->started = false;
     if (clear_owner) {
         st->owner = NULL;
     }
     if (href != NULL) {
-        href->stop_on_close = stop_on_close;
-        __atomic_store_n(&href->closing, true, __ATOMIC_RELEASE);
+        if (!__atomic_load_n(&href->closing, __ATOMIC_ACQUIRE)) {
+            href->stop_on_close = stop_on_close;
+            __atomic_store_n(&href->closing, true, __ATOMIC_RELEASE);
+        }
+    } else {
+        free_device_if_idle_locked(dev);
     }
     memset(&st->selected_alt, 0, sizeof(st->selected_alt));
-    free_device_if_idle_locked(dev);
     unlock_ctx();
 
     return finish_close_handle_ref(href, false, stop_on_close);
@@ -1009,16 +1027,18 @@ static esp_err_t close_role_slot(int slot, codec_uac_role_t role)
     codec_uac_role_state_t *st = &dev->role[role];
     href = st->h_ref;
     stop_on_close = st->started;
-    st->h_ref = NULL;
     st->opened = false;
     st->started = false;
     st->owner = NULL;
     if (href != NULL) {
-        href->stop_on_close = stop_on_close;
-        __atomic_store_n(&href->closing, true, __ATOMIC_RELEASE);
+        if (!__atomic_load_n(&href->closing, __ATOMIC_ACQUIRE)) {
+            href->stop_on_close = stop_on_close;
+            __atomic_store_n(&href->closing, true, __ATOMIC_RELEASE);
+        }
+    } else {
+        free_device_if_idle_locked(dev);
     }
     memset(&st->selected_alt, 0, sizeof(st->selected_alt));
-    free_device_if_idle_locked(dev);
     unlock_ctx();
 
     return finish_close_handle_ref(href, false, stop_on_close);
@@ -1191,8 +1211,10 @@ esp_err_t audio_codec_uac_host_deinit(void)
     if (!lock_ctx()) {
         return ESP_ERR_TIMEOUT;
     }
+    bool dec_ref = false;
     if (s_uac.refs > 0) {
         s_uac.refs--;
+        dec_ref = true;
     }
     if (s_uac.refs > 0) {
         unlock_ctx();
@@ -1201,14 +1223,25 @@ esp_err_t audio_codec_uac_host_deinit(void)
     int max_devices = s_uac.max_devices;
     unlock_ctx();
 
+    esp_err_t close_err = ESP_OK;
     for (int i = 0; i < max_devices; i++) {
         for (int r = 0; r < UAC_ROLE_MAX; r++) {
-            close_role_slot(i, (codec_uac_role_t)r);
+            esp_err_t slot_ret = close_role_slot(i, (codec_uac_role_t)r);
+            if (slot_ret != ESP_OK && close_err == ESP_OK) {
+                close_err = slot_ret;
+            }
         }
     }
+    if (close_err != ESP_OK) {
+        if (dec_ref && lock_ctx_forever()) {
+            s_uac.refs++;
+            unlock_ctx();
+        }
+        return close_err;
+    }
 
-    if (!lock_ctx()) {
-        return ESP_ERR_TIMEOUT;
+    if (!lock_ctx_forever()) {
+        return ESP_ERR_INVALID_STATE;
     }
     bool installed = s_uac.installed;
     s_uac.installed = false;
@@ -1217,15 +1250,18 @@ esp_err_t audio_codec_uac_host_deinit(void)
         esp_err_t ret = uac_host_uninstall();
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "Uninstall UAC host driver failed: %s", esp_err_to_name(ret));
-            if (lock_ctx()) {
+            if (lock_ctx_forever()) {
                 s_uac.installed = true;
+                if (dec_ref) {
+                    s_uac.refs++;
+                }
                 unlock_ctx();
             }
             return ret;
         }
     }
 
-    if (lock_ctx()) {
+    if (lock_ctx_forever()) {
         s_uac.refs = 0;
         s_uac.max_devices = 0;
         memset(s_uac.devices, 0, sizeof(s_uac.devices));
@@ -1282,11 +1318,21 @@ esp_err_t audio_codec_uac_enable(uac_binding_t *b, esp_codec_dev_type_t dev_type
         bool resolved = b->resolved;
         unlock_ctx();
         if (resolved) {
+            esp_err_t close_ret = ESP_OK;
             if (dev_type & ESP_CODEC_DEV_TYPE_IN) {
-                close_role_by_addr(b, addr, UAC_ROLE_RX, false);
+                esp_err_t rx_ret = close_role_by_addr(b, addr, UAC_ROLE_RX, false);
+                if (rx_ret != ESP_OK && close_ret == ESP_OK) {
+                    close_ret = rx_ret;
+                }
             }
             if (dev_type & ESP_CODEC_DEV_TYPE_OUT) {
-                close_role_by_addr(b, addr, UAC_ROLE_TX, false);
+                esp_err_t tx_ret = close_role_by_addr(b, addr, UAC_ROLE_TX, false);
+                if (tx_ret != ESP_OK && close_ret == ESP_OK) {
+                    close_ret = tx_ret;
+                }
+            }
+            if (close_ret != ESP_OK) {
+                return esp_err_to_codec_err(close_ret);
             }
         }
         return ESP_CODEC_DEV_OK;

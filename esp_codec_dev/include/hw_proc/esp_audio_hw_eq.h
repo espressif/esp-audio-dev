@@ -17,11 +17,24 @@ extern "C" {
 #endif  /* __cplusplus */
 
 /**
+ * @brief  EQ filter type
+ */
+typedef enum {
+    ESP_AUDIO_HW_EQ_FILTER_PEAK = 0,    /*!< Peaking EQ filter (default when zero-initialized) */
+    ESP_AUDIO_HW_EQ_FILTER_LOW_SHELF,   /*!< Low-shelf filter */
+    ESP_AUDIO_HW_EQ_FILTER_HIGH_SHELF,  /*!< High-shelf filter */
+    ESP_AUDIO_HW_EQ_FILTER_LOW_PASS,    /*!< Low-pass filter */
+    ESP_AUDIO_HW_EQ_FILTER_HIGH_PASS,   /*!< High-pass filter */
+} esp_audio_hw_eq_filter_type_t;
+
+/**
  * @brief  EQ band parameter
  */
 typedef struct {
-    float     gain;       /*!< Band gain in dB */
-    uint16_t  frequency;  /*!< Band frequency in Hz */
+    float                          gain;       /*!< Band gain in dB (ignored for LPF/HPF) */
+    uint16_t                       frequency;  /*!< Center or cutoff frequency in Hz */
+    esp_audio_hw_eq_filter_type_t  type;       /*!< Filter type (default 0: PEAK) */
+    float                          q;          /*!< Quality factor (<= 0 uses driver default, e.g. 0.707) */
 } esp_audio_hw_eq_para_t;
 
 /**
@@ -37,9 +50,11 @@ typedef struct {
 /**
  * @brief  Set EQ hardware audio processing configuration
  *
- * @note  Operates on the codec chip bound to `dev`, independent of IN/OUT direction.
+ * @note  Operates on the direction(s) configured on `dev` (IN / OUT / IN_OUT).
  *        `dev` must remain valid for the duration of the call; using it after
  *        esp_codec_dev_delete() is undefined behavior.
+ * @note  For codecs that derive filter coefficients from the sample rate, call
+ *        this API after esp_codec_dev_open().
  * @note  This API is not ISR-safe and may block on the hw_proc lock.
  *
  * @param[in]  dev  Codec device handle

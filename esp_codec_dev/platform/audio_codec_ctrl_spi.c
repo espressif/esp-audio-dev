@@ -34,7 +34,7 @@ static int _spi_ctrl_open(const audio_codec_ctrl_if_t *ctrl, void *cfg, int cfg_
                         ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid handle or configuration");
     spi_ctrl_t *spi_ctrl = (spi_ctrl_t *)ctrl;
     audio_codec_spi_cfg_t *spi_cfg = (audio_codec_spi_cfg_t *)cfg;
-    ESP_RETURN_ON_FALSE(spi_cfg->spi_port < SPI_HOST_MAX,
+    ESP_RETURN_ON_FALSE(spi_cfg->spi_port >= SPI2_HOST && spi_cfg->spi_port < SPI_HOST_MAX,
                         ESP_CODEC_DEV_INVALID_ARG, TAG, "Invalid SPI host port %u", spi_cfg->spi_port);
     uint32_t speed = spi_cfg->clock_speed ? spi_cfg->clock_speed : DEFAULT_SPI_CLOCK_HZ;
     spi_device_interface_config_t dev_cfg = {
