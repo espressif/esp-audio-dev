@@ -1,4 +1,4 @@
-version: "2.0.0-rc2"
+version: "2.0.0"
 description: Audio codec device support for Espressif SoC
 url: https://github.com/espressif/esp-audio-dev/tree/main/esp_codec_dev
 documentation: "https://github.com/espressif/esp-audio-dev/blob/main/esp_codec_dev/README.md"
@@ -11,6 +11,9 @@ tags:
   - gmf
   - audio_codec
 
+files:
+  exclude:
+    - "test_apps/**/*"
 
 dependencies:
   idf:

@@ -1,6 +1,6 @@
 # 内存中的数据排布与 codec 物理通道关系
 
-与 **`esp_codec_dev` 布局 API、Layer 术语及 `get_real_order`** 的对应说明见 [data_layout_logic.md](./data_layout_logic.md)。
+与 **`esp_codec_dev` 布局 API、Layer 术语及 `esp_codec_dev_get_data_layout`** 的对应说明见 [data_layout_logic.md](./data_layout_logic.md)。
 
 内存中的数据排布与实际物理通道顺序的关系主要由以下三层顺序叠加而成：
 1. Codec 实际发送顺序，如 通道1，通道2，通道3，通道4
@@ -64,10 +64,10 @@ Codec 芯片数据手册中引脚标注的实际物理通道顺序，定义如�
 
 2. **多通道传输**
 - **TDM Philips 模式**：LRCK 高低电平各占一半，LRCK 为低时，发送/接收奇数通道数据，LRCK 为高时，发送/接收偶数通道数据
- - 实际顺序为 ch1 ch3 ch2 ch4，即先发送奇数通道数据，后发送偶数通道数据
+  - 实际顺序为 ch1 ch3 ch2 ch4，即先发送奇数通道数据，后发送偶数通道数据
 
 - **TDM DSP/PCM 模式**：LRCLK 高电平占一个 BCLK 周期，低电平时顺次发送通道数据
- - 实际顺序为 ch1 ch2 ch3 ch4，即按照实际物理通道顺序发送或者接收
+  - 实际顺序为 ch1 ch2 ch3 ch4，即按照实际物理通道顺序发送或者接收
 
 本文保留 DSP/PCM 时序作为底层 I2S 与 codec 手册的参考；`esp_codec_dev_sample_info_t` 不承载 I2S mode，STD/TDM/PDM 模式由 data interface 从底层 I2S channel 查询。
 
@@ -106,11 +106,11 @@ ESP32 通道定义是以 slot 为定义的（slot0 -> ch1， slot1 -> ch2），�
 第二代 I2S 硬件，可以支持 STD 模式和 TDM 模式，且 TDM 模式兼容 STD 模式。
 
 - **TDM Philips 模式**：在 LRCK 为低时，依次为 slot0 slot1，在 LRCK 为高时，依次为 slot2 slot3
- - 详见如下时序：![TDM Philips](../pic/esp32/esp32_TDM_Philips_mode.png)
- - 如果是 STD Philips，则在 LRCK 为低时是 slot0，在 LRCK 为高时是 slot1
+  - 详见如下时序：![TDM Philips](../pic/esp32/esp32_TDM_Philips_mode.png)
+  - 如果是 STD Philips，则在 LRCK 为低时是 slot0，在 LRCK 为高时是 slot1
 - **TDM PCM 模式**：LRCK 高电平持续一个 BCLK 周期，然后在低电平期间按顺序持续发送
- - 详见如下时序：![TDM PCM](../pic/esp32/esp32_TDM_PCM_mode.png)
- - 此时顺序依次是 slot0 slot1 slot2 slot3
+  - 详见如下时序：![TDM PCM](../pic/esp32/esp32_TDM_PCM_mode.png)
+  - 此时顺序依次是 slot0 slot1 slot2 slot3
 
 **备注**
 - 总线收发 slot 均按顺序执行，如四通道时是 slot0 slot1 slot2 slot3
@@ -130,18 +130,18 @@ ESP32 通道定义是以 slot 为定义的（slot0 -> ch1， slot1 -> ch2），�
 
 ### 采集 4ch 16bit 数据实际通道顺序问题
 
-**背景**：Codec 侧始终是 **TDM Philips、4 路 16bit** 按时序发到总线上；差异在 **ESP32 I2S 如何把比特流解包进 DMA**（「一帧几个 slot、每个样本几 bit」）。下面 **A / B 两种驱动配置**下，从总线到 **buffer 里声道的先后顺序**不同，尤其是 **A 会在每个 32bit 字内产生 RMNM 式的成对交换**，**B 则与 slot 顺序一致**。
+**背景**：Codec 侧始终是 **TDM Philips、4 路 16-bit** 按时序发送到总线上；差异在于 **ESP32 I2S 如何将比特流解包写入 DMA**（即一帧包含的 slot 数与每个样本的位宽）。下面 **A / B 两种驱动配置**下，从总线到 **buffer 中声道的先后顺序**不同：配置 **A** 会在每个 32-bit 字内产生 RMNM 式的成对交换，配置 **B** 则与 slot 顺序一致。
 
-| 配置 | 驱动眼里的「一帧」 | 每个 slot 在内存中占多少 | 典型场景 |
-|------|-------------------|---------------------------|----------|
-| **A：2ch × 32bit** | 只有 **2 个 slot**；每个 slot 被当成 **一个 32bit 样本**（内含两路 16bit） | 每声道周期 **1×uint32**（4 字节）包住两路 16bit | 芯片只开 STD、或 TDM 里仍按 **2 通道 32bit** 去接 4×16bit |
-| **B：4ch × 16bit** | **4 个 slot**；每个 slot **一路 16bit** | 每路 **1×uint16**（2 字节），与总线语义一致 | 正常 TDM 四通道采集 |
+| 配置 | 驱动解析的帧结构 | 每个 slot 在内存中的占用 | 典型场景 |
+|------|------------------|--------------------------|----------|
+| **A：2ch × 32bit** | 仅 **2 个 slot**；每个 slot 被视作 **一个 32-bit 样本**（内含两路 16-bit） | 每声道周期 **1×uint32**（4 字节）包含两路 16-bit | 芯片仅启用 STD、或 TDM 下按 **2 通道 32-bit** 接收 4×16-bit |
+| **B：4ch × 16bit** | **4 个 slot**；每个 slot 对应 **一路 16-bit** | 每路 **1×uint16**（2 字节），与总线语义一致 | 常规 TDM 四通道采集 |
 
 下面假设 Codec 在总线上 **MSB 先** 发 16bit 数据；ESP32 内存为 **小端**（低地址存 LSB 字节）。
 
 ---
 
-#### 配置 A：2ch × 32bit —— 每个 slot 内两路 16bit 在内存里「成对交换」
+#### 配置 A：2ch × 32bit：每个 slot 内两路 16bit 在内存里「成对交换」
 
 总线在 **一个 slot 周期**内串行移入的是：**先 ch1 的 16bit，再 ch3 的 16bit**（同一 slot 里叠两路）：
 
@@ -163,12 +163,12 @@ ESP32 通道定义是以 slot 为定义的（slot0 -> ch1， slot1 -> ch2），�
 
 ```mermaid
 flowchart LR
-  subgraph slot0["slot0（一个 uint32）"]
-    B0["byte 低→高"] --> O1["int16: ch3"]
+  subgraph slot0 ["slot0（一个 uint32）"]
+    B0["slot0 低→高字节"] --> O1["int16: ch3"]
     B0 --> O2["int16: ch1"]
   end
-  subgraph slot1["slot1（一个 uint32）"]
-    B1["byte 低→高"] --> O3["int16: ch4"]
+  subgraph slot1 ["slot1（一个 uint32）"]
+    B1["slot1 低→高字节"] --> O3["int16: ch4"]
     B1 --> O4["int16: ch2"]
   end
   slot0 --> RMNM["buffer 声道顺序: ch3 ch1 ch4 ch2"]
@@ -177,7 +177,7 @@ flowchart LR
 
 ---
 
-#### 配置 B：4ch × 16bit —— 每个 slot 一路 16bit，与总线一致
+#### 配置 B：4ch × 16bit：每个 slot 一路 16bit，与总线一致
 
 总线：**slot0=ch1，slot1=ch3，slot2=ch2，slot3=ch4**（每 slot 只含一路 16bit）。
 
@@ -185,7 +185,7 @@ flowchart LR
 slot0: ch1_MSB…ch1_LSB   slot1: ch3_MSB…ch3_LSB   slot2: ch2_MSB…ch2_LSB   slot3: ch4_MSB…ch4_LSB
 ```
 
-DMA 按 **每路 16bit** 落盘，小端下每个声道仍是 **LSB 在低地址**，buffer 里 **int16 顺序与 slot 顺序一致**：
+DMA 按 **每路 16-bit** 写入内存，小端模式下每个声道仍是 **LSB 在低地址**，buffer 中 **int16 顺序与 slot 顺序一致**：
 
 ```text
 ch1_LSB ch1_MSB | ch3_LSB ch3_MSB | ch2_LSB ch2_MSB | ch4_LSB ch4_MSB
@@ -216,30 +216,30 @@ flowchart LR
 
 1. Codec 在总线上发送的顺序：ch1 ch3 ch2 ch4
 2. I2S Driver 采集顺序：
- - slot_mask = 0x03，则选择 slot0 和 slot1，得到 ch1 ch3
- - slot_mask = 0x07，则选择 slot0, slot1, slot2，得到 ch1 ch3 ch2
- - slot_mask = 0x0F，则选择 slot0, slot1, slot2, slot3，得到 ch1 ch3 ch2 ch4
+   - slot_mask = 0x03，则选择 slot0 和 slot1，得到 ch1 ch3
+   - slot_mask = 0x07，则选择 slot0, slot1, slot2，得到 ch1 ch3 ch2
+   - slot_mask = 0x0F，则选择 slot0, slot1, slot2, slot3，得到 ch1 ch3 ch2 ch4
 3. DMA 顺序：
- - 如果使用 2ch 32bit 采集 4ch 16bit，则总线上获取的数据会进行交换，得到 ch3 ch1 ch4 ch2
- - 如果正常使用 TDM，则不会进行交换，直接得到 ch1 ch3 ch2 ch4
+   - 如果使用 2ch 32bit 采集 4ch 16bit，则总线上获取的数据会进行交换，得到 ch3 ch1 ch4 ch2
+   - 如果正常使用 TDM，则不会进行交换，直接得到 ch1 ch3 ch2 ch4
 
 ### TDM PCM 4ch
 
 1. Codec 在总线上发送的顺序：ch1 ch2 ch3 ch4
 2. I2S Driver 采集顺序：
- - slot_mask = 0x03，则选择 slot0 和 slot1，得到 ch1 ch2
- - slot_mask = 0x07，则选择 slot0, slot1, slot2，得到 ch1 ch2 ch3
- - slot_mask = 0x0F，则选择 slot0, slot1, slot2, slot3，得到 ch1 ch2 ch3 ch4
+   - slot_mask = 0x03，则选择 slot0 和 slot1，得到 ch1 ch2
+   - slot_mask = 0x07，则选择 slot0, slot1, slot2，得到 ch1 ch2 ch3
+   - slot_mask = 0x0F，则选择 slot0, slot1, slot2, slot3，得到 ch1 ch2 ch3 ch4
 3. DMA 顺序：
- - 如果使用 2ch 32bit 采集 4ch 16bit，则总线上获取的数据会进行交换，得到 ch2 ch1 ch4 ch3
- - 如果正常使用 TDM，则不会进行交换，直接得到 ch1 ch2 ch3 ch4
+   - 如果使用 2ch 32bit 采集 4ch 16bit，则总线上获取的数据会进行交换，得到 ch2 ch1 ch4 ch3
+   - 如果正常使用 TDM，则不会进行交换，直接得到 ch1 ch2 ch3 ch4
 
 ### TDM/STD Philips/PCM 2ch
 
 1. Codec 在总线上发送的顺序：ch1 ch2
 2. I2S Driver 采集顺序：
- - slot_mask = 0x01，则选择左声道（slot0），得到 ch1
- - slot_mask = 0x02，则选择右声道（slot1），得到 ch2
- - slot_mask = 0x03，则选择左声道（slot0）和右声道（slot1），得到 ch1 ch2
+   - slot_mask = 0x01，则选择左声道（slot0），得到 ch1
+   - slot_mask = 0x02，则选择右声道（slot1），得到 ch2
+   - slot_mask = 0x03，则选择左声道（slot0）和右声道（slot1），得到 ch1 ch2
 3. DMA 顺序：
- - 一般情况下均不需要发生改变，仅有 ESP32 单声道下需要交换数据
+   - 一般情况下均不需要发生改变，仅有 ESP32 单声道下需要交换数据

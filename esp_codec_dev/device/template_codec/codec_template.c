@@ -22,7 +22,8 @@ static const char *TAG = "CHIP";
 
 /**
  * Template notes:
- * - This file is not part of the build. It is a reference skeleton for adding
+ * - Compiled for build/warning checks only; no device is instantiated unless
+ *   copied and wired into a board. It serves as a reference skeleton for adding
  *   a new codec driver under the audio_codec_if_t framework.
  * - Symbol prefix chip_ and TAG "CHIP" apply to functions, types, and public
  *   symbols (for example ES8311, ES8389). File-scope static tables use short

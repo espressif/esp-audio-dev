@@ -25,7 +25,9 @@ i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MAST
 i2s_new_channel(&chan_cfg, &tx_handle, &rx_handle);
 ```
 
-**关键点**：全双工关系在通道创建时确定，与后续使用 TDM 还是 STD 初始化**无关**。在 ESP-IDF v6.0 及以上版本中，先初始化的通道保持 Master 角色，后初始化的通道作为 Slave 使用。
+**说明**：全双工关系在通道创建时确定，与后续使用 TDM 还是 STD 初始化**无关**。
+
+> **重要**：在 ESP-IDF v6.0 及以上版本中，**先初始化（若分别创建通道则为先创建并先初始化）的通道保持 Master 角色，后初始化的通道作为 Slave 使用**；若外部 codec 依赖 ESP32 输出 BCLK / WS，务必确保输出时钟的一侧优先初始化。
 
 ---
 
@@ -100,6 +102,7 @@ MCLK = sample_rate × mclk_multiple
 ```
 
 示例（16KHz 采样率）：
+
 | mclk_multiple | MCLK 频率 |
 |---------------|-----------|
 | 256 | 16000 × 256 = 4,096,000 Hz |

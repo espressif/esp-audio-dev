@@ -28,6 +28,13 @@
 
 token 必须与上表完全一致（区分大小写）。`na`、`N/A`、`NF` 等均非法，不能用来关闭通道。
 
+补充规则（对应 `audio_codec_adc_label_parse()` 与 `esp_codec_dev_*_label()` API）：
+
+- `adc_cfg.label` 按从 **LSB 到 MSB** 排列物理通道，对应 `esp_codec_dev` 中 **1-based 逻辑通道编号**（1～8，受 `ESP_CODEC_DEV_MAX_MAP_CHANNELS = 8` 限制）。
+- 允许重复 label；调用 `esp_codec_dev_set_data_layout_label()` 时，按从左到右顺序依次绑定下一个尚未使用的同名板级通道。
+- `ES7210` 会通过 `audio_codec_adc_label_parse()` 把 `adc_cfg.label` 中的 `NA` 转为硬件 MIC 使能掩码（`NULL` 或 `""` 表示使能全部物理 MIC）；`ES8311`、`ES8389`、`ES7243`、`ES7243E` 等将其保存为元数据供 label 布局映射使用。
+- 可通过 `esp_codec_dev_set_data_layout_label()` / `esp_codec_dev_get_data_layout_label()` 按 label 设置/查询内存布局；在输入路径关闭时，也可调用 `esp_codec_dev_set_adc_label()` 更新芯片保存的物理通道 label。
+
 ## 3. 映射规则
 
 1. 原理图上的 label 先定义“这一通道代表什么”。
@@ -71,15 +78,15 @@ token 必须与上表完全一致（区分大小写）。`na`、`N/A`、`NF` 等
 
 ### 4.3 32bit 2ch 读取 16bit 4ch
 
-ESP32 第一代 I2S 硬件（ESP32 和 ESP32S2）不具备 TDM 模式，因此当 STD 模式下使用 `32bit 2ch` 承载 `16bit 4ch` 数据时，内存中的典型顺序为：
+ESP32 第一代 I2S 硬件（ESP32 和 ESP32S2）不具备 TDM 模式，因此当 STD 模式下使用 `32bit 2ch` 承载 `16bit 4ch` 数据时，按 16-bit 解包后的内存中典型顺序（Layer3 视图）为：
 
 `MIC3 -> MIC1 -> MIC4 -> MIC2`
 
-对应到板级 label，内存中的顺序为：
+对应到板级 label，16-bit 解包样本在内存中的顺序为：
 
 `RE,FL,NA,FR`
 
-这类场景下，label 的板级定义不变，但 buffer 顺序会因为 I2S / DMA 的组织方式而变化。其他目标芯片或 TDM 4ch×16bit 配置应以实际 I2S 模式和 [memory_data_layout.md](./memory_data_layout.md) 中的 L1/L2/L3 分析为准。
+注意此时 `esp_codec_dev_open()` 按 `channel=2, bits_per_sample=32` 打开 I2S，因此 `esp_codec_dev_get_data_layout()` / `esp_codec_dev_get_data_layout_label()` 本身只感知到 2 槽（`0x21`）；4 路 16-bit 视图属于 Layer3 打包结果。这类场景下，label 的板级定义不变，但 buffer 顺序会因为 I2S / DMA 的组织方式而变化。其他目标芯片或 TDM 4ch×16bit 配置应以实际 I2S 模式和 [memory_data_layout.md](./memory_data_layout.md) 中的 L1/L2/L3 分析为准。
 
 ## 5. 使用建议
 
