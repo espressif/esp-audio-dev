@@ -10,7 +10,7 @@ The repository currently centers on `esp_codec_dev`. It combines audio codec chi
 
 | Component | Status | Purpose | Documentation and tests |
 | --- | --- | --- | --- |
-| [`esp_codec_dev`](./esp_codec_dev) | Beta | Unified codec device abstraction, chip drivers, and playback/recording interfaces for external and on-chip audio paths | [English documentation](./esp_codec_dev/README.md) · [中文](./esp_codec_dev/README_CN.md) · [Test applications](./esp_codec_dev/test_apps) |
+| [`esp_codec_dev`](./esp_codec_dev) | v2.0.0 | Unified codec device abstraction, chip drivers, and playback/recording interfaces for external and on-chip audio paths | [English documentation](./esp_codec_dev/README.md) · [中文](./esp_codec_dev/README_CN.md) · [Test applications](./esp_codec_dev/test_apps) |
 
 ## Getting Started
 
@@ -22,7 +22,7 @@ Run the following command in your ESP-IDF project:
 idf.py add-dependency "espressif/esp_codec_dev"
 ```
 
-The current `esp_codec_dev` v2.0 Beta requires ESP-IDF 6.0 or later. When integrating through ESP Component Registry, select a component release compatible with your project's ESP-IDF version. See [`idf_component.yml`](./esp_codec_dev/idf_component.yml) and the component documentation for dependencies and optional features.
+When integrating through ESP Component Registry, select a component release compatible with your project's ESP-IDF version (`esp_codec_dev` v2.0.0 requires ESP-IDF `>=5.4.4`, excluding `5.5.0`/`5.5.1`/`5.5.2`). See [`idf_component.yml`](./esp_codec_dev/idf_component.yml) and the component documentation for dependencies and optional features.
 
 ### Integrate from Source
 

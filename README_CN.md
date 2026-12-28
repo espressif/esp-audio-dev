@@ -10,7 +10,7 @@
 
 | 组件 | 状态 | 功能 | 文档与测试 |
 | --- | --- | --- | --- |
-| [`esp_codec_dev`](./esp_codec_dev) | Beta | 为外部及片上音频通路提供统一的 codec device 抽象、芯片驱动和播放/录音接口 | [中文文档](./esp_codec_dev/README_CN.md) · [English](./esp_codec_dev/README.md) · [测试应用](./esp_codec_dev/test_apps) |
+| [`esp_codec_dev`](./esp_codec_dev) | v2.0.0 | 为外部及片上音频通路提供统一的 codec device 抽象、芯片驱动和播放/录音接口 | [中文文档](./esp_codec_dev/README_CN.md) · [English](./esp_codec_dev/README.md) · [测试应用](./esp_codec_dev/test_apps) |
 
 ## 快速开始
 
@@ -22,7 +22,7 @@
 idf.py add-dependency "espressif/esp_codec_dev"
 ```
 
-当前 `esp_codec_dev` v2.0 Beta 需要 ESP-IDF 6.0 或更高版本。通过 ESP Component Registry 集成时，请选择与项目 ESP-IDF 版本兼容的组件版本；具体依赖和可选功能以 [`idf_component.yml`](./esp_codec_dev/idf_component.yml) 及组件文档为准。
+通过 ESP Component Registry 集成时，请选择与项目 ESP-IDF 版本兼容的组件版本（`esp_codec_dev` v2.0.0 要求 ESP-IDF `>=5.4.4`，且不包含 `5.5.0`/`5.5.1`/`5.5.2`）；具体依赖和可选功能以 [`idf_component.yml`](./esp_codec_dev/idf_component.yml) 及组件文档为准。
 
 ### 从源码集成
 

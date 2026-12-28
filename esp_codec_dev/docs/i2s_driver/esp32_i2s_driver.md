@@ -311,5 +311,5 @@ typedef struct {
 
 **备注**
 1. 限制条件：dma_frame_bytes * dma_frame_num <= 4092
-2. 目前使用的都是 SRAM，不是 PSRAM。**后续驱动会支持直接使用 psram 作为 DMA 传输**
+2. 默认使用内部 SRAM（部分支持 PSRAM DMA 的芯片及新版 ESP-IDF 可按驱动配置使用 PSRAM）
 3. 每个 handle 都会独立消耗内存

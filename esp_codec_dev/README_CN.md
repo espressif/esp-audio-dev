@@ -15,7 +15,7 @@
 
 - **接口模型**：`audio_codec_if_t` 由扁平回调表改为 `hw_base + adc_if + dac_if`（可选 `hw_proc`）
 - **配置结构**：各芯片 `codec_cfg` 已迁到 `sys_cfg` / `adc_cfg` / `dac_cfg` / `pa_cfg` / `reset_cfg` 等公共子配置；按芯片能力选用对应子集
-- **流参数时机**：原构造期的 `mclk_div`、`ES7210` 的 `mic_selected` 等，改为在 `esp_codec_dev_open()` 的 `fs`（如 `mclk_multiple`、`channel_mask`）中设置
+- **流参数时机**：原构造期的 `mclk_div` 改为在 `esp_codec_dev_open()` 的 `fs`（`mclk_multiple`）中设置；`ES7210` 的 `mic_selected` 改为通过 `adc_cfg.label`（硬件 MIC 使能）和 `fs.channel_mask`（I2S 槽位选择）配置
 - **数据布局**：新增 `esp_codec_dev_set/get_data_layout()`（及 label 版本）；勿再假设总线顺序恒等于内存顺序
 - **I2C**：必须使用 `i2c_master`，在 `audio_codec_i2c_cfg_t` 中传入 `bus_handle`（已删除 `port`）
 - **API 重命名**：`esp_codec_set_disable_when_closed` → `esp_codec_dev_set_disable_when_closed`；`esp_codec_dev_col_calc_hw_gain` → `esp_codec_dev_vol_calc_hw_gain`
@@ -31,14 +31,14 @@
 - 支持编解码器设备多实例，包括同类型设备及同一 I2S 端口上的多路设备
 - 通过 `esp_codec_dev_*` 为播放与录音提供统一上层 API（音量、静音、增益、寄存器、能力查询）
 - 支持显式声明 PCM 内存通道顺序；硬件无法满足时由软件重排
-- 支持芯片硬件音频处理（ALC、DRC、EQ、line、mute 等，因芯片而异）
+- 支持芯片硬件音频处理（ALC、DRC、EQ、line、mute、VAD 等，因芯片而异；当前处于测试阶段，后续会持续更新）
 - 支持客户定制编解码器设备：实现或复用控制/数据接口，并按模板实例化芯片驱动
 - 支持片上 ADC 麦克风采集（`audio_codec_new_adc_data`）
-- PA-only 扬声器场景可使用 dummy codec（`dummy_codec_new`），经 `esp_codec_dev_open/close` 自动控制 PA
+- 无外部编解码器芯片或无需软件控制的场景可使用 dummy codec（`dummy_codec_new`，如 I2S PDM TX 或内部 DAC，可选经 `esp_codec_dev_open/close` 自动控制 PA）
 - 硬件不支持音量调节时使用软件音量，并支持自定义音量曲线与音量处理器
 - 移植到其他平台时替换 [platform/](platform/) 实现即可
 
-已支持的编解码器芯片（播放 / 录音 / 硬件音频处理）。更多能力见 [docs/features.md](docs/features.md)。**硬件实测**表示已在本组件测试应用中完成实机验证；其余芯片代码仍可用，但 v2.0 尚未完成硬件实测。
+已支持的编解码器芯片（播放 / 录音 / 硬件音频处理）。更多能力见 [docs/features.md](docs/features.md)。**硬件实测**表示已在本组件测试应用中完成实机验证；其余芯片代码仍可用，但 v2.0 尚未完成硬件实测。硬件音频处理（`HW proc`：ALC、DRC、EQ、line、mute、VAD）目前仍处于测试阶段，后续会持续更新。
 
 | 芯片 | 播放 | 录音 | 硬件音频处理 | 硬件实测 |
 | :--- | :--: | :--: | :---------- | :------: |
@@ -49,12 +49,12 @@
 | AW88298 | Y | N | - | Y |
 | TAS5805M | Y | N | - | N |
 | ZL38063 | Y | N | - | N |
-| ES8311 | Y | Y | ALC, DRC, EQ, mute | Y |
+| ES8311 | Y | Y | ALC, DRC, mute | Y |
 | ES8388 | Y | Y | ALC, line | Y |
 | ES8389 | Y | Y | - | Y |
 | ES8374 | Y | Y | - | N |
 | CJC8910 | Y | Y | - | N |
-| dummy | Y | N | - | N |
+| dummy | Y | N | - | Y |
 
 已实测的数据通路（非芯片驱动）：片上 ADC（`audio_codec_new_adc_data`）、USB UAC、I2S PDM TX。
 
@@ -63,20 +63,20 @@
 以下以 ESP32-S3 上的 ES8311 为例说明硬件连接与软件分层。
 
 ```mermaid
-graph LR;
+flowchart LR
     subgraph Mic ["麦克风"]
        MicNode["Mic"]
     end
     subgraph SOC ["ESP32-S3"]
-       I2C_Bus["I2C"]
-       I2S_Bus["I2S"]
+       I2C_Bus["SoC I2C"]
+       I2S_Bus["SoC I2S"]
        PA_GPIO["PA GPIO"]
     end
     subgraph Codec ["ES8311"]
       ADC["ADC"]
       DAC["DAC"]
-      I2C_Port["I2C"]
-      I2S_Port["I2S"]
+      I2C_Port["Codec I2C"]
+      I2S_Port["Codec I2S"]
     end
     subgraph PA ["外部 PA"]
       PA_In["IN"]
@@ -84,7 +84,7 @@ graph LR;
       PA_Out["OUT"]
     end
     subgraph Spk ["扬声器"]
-      SpkNode["Speaker"]
+      SpkNode["Speaker Out"]
     end
     I2C_Bus --> I2C_Port
     I2S_Bus --> I2S_Port
@@ -120,7 +120,68 @@ flowchart TB
     GpioIf --> HW
 ```
 
-`esp_codec_dev` 绑定一个 `audio_codec_if_t` 与一个 `audio_codec_data_if_t`。芯片接口由芯片配置构造（例如 `es8311_codec_new()` 或 `audio_codec_new("es8311", &cfg, sizeof(cfg))`），数据接口由总线实现构造（例如 `audio_codec_new_i2s_data()`）。`audio_codec_if_t` 内部由 `hw_base` 负责 open/close、采样格式、寄存器、order 列表与 caps；`adc` 与 `dac` 提供方向相关的 enable、音量、增益与 mute；可选 `hw_proc` 提供 ALC/DRC/EQ/line/mute 实现表，由 `esp_audio_hw_*()` 派发。
+`esp_codec_dev` 绑定一个 `audio_codec_if_t` 与一个 `audio_codec_data_if_t`。芯片接口由芯片配置构造（例如 `es8311_codec_new()` 或 `audio_codec_new("es8311", &cfg, sizeof(cfg))`），数据接口由总线实现构造（例如 `audio_codec_new_i2s_data()`）。`audio_codec_if_t` 内部由 `hw_base` 负责 open/close、采样格式、寄存器、order 列表与 caps；`adc` 与 `dac` 提供方向相关的 enable、音量、增益与 mute；可选 `hw_proc` 提供 ALC/DRC/EQ/line/mute/VAD 实现表，由 `esp_audio_hw_*()` 派发。
+
+全双工（duplex）使用关系（单 `IN_OUT` 句柄与同 I2S 端口独立 `OUT` + `IN` 双句柄）：
+
+```mermaid
+flowchart LR
+    subgraph DupSingle ["方案 A：单 IN_OUT 句柄（共享格式）"]
+        D_Dev1["esp_codec_dev (IN_OUT)"]
+        D_Codec1["codec_if (ADC + DAC)"]
+        D_Data1["data_if (tx + rx)"]
+        D_I2S1["I2S 端口 (TX + RX)"]
+        D_Dev1 --> D_Codec1
+        D_Dev1 --> D_Data1
+        D_Data1 --> D_I2S1
+    end
+    subgraph DupSplit ["方案 B：独立 OUT + IN 双句柄（独立格式）"]
+        D_DevOut["dev_out (OUT)"]
+        D_DevIn["dev_in (IN)"]
+        D_CodecOut["codec_if_out"]
+        D_CodecIn["codec_if_in"]
+        D_DataTx["data_if_tx"]
+        D_DataRx["data_if_rx"]
+        D_Port["共享 I2S 端口上下文 (TX + RX, BCLK / WS)"]
+        D_CtrlRef["同芯片复用: ctrl_if 引用计数 (次实例 gpio_if=NULL, pa_pin=-1)"]
+        D_DevOut --> D_CodecOut
+        D_DevIn --> D_CodecIn
+        D_DevOut --> D_DataTx
+        D_DevIn --> D_DataRx
+        D_DataTx --> D_Port
+        D_DataRx --> D_Port
+        D_CodecOut -.-> D_CtrlRef
+        D_CodecIn -.-> D_CtrlRef
+    end
+```
+
+全双工初始化、并发读写与释放时序：
+
+```mermaid
+sequenceDiagram
+    participant App as 应用层
+    participant DevOut as dev_out / IN_OUT
+    participant DevIn as dev_in (独立 IN)
+    participant Data as I2S data_if (Per-Port)
+    participant Codec as codec_if (ADC / DAC)
+
+    Note over App,Data: i2s_new_channel(cfg, tx, rx) - 先初始化 TX (Master) 再初始化 RX (Slave)
+    App->>DevOut: esp_codec_dev_open(dev, fs_out)
+    DevOut->>Data: set_fmt() 与 enable() (对齐共享 slot 位宽)
+    DevOut->>Codec: set_fs() 与使能 DAC/ADC
+    opt 同 I2S 端口使用独立 IN 句柄
+        App->>DevIn: esp_codec_dev_open(dev_in, fs_in)
+        DevIn->>Data: 协同对齐 peer slot_bit 并使能 RX
+        DevIn->>Codec: set_fs() 与使能 ADC
+    end
+    par 全双工并发读写
+        App->>DevOut: esp_codec_dev_write(pcm_tx, len)
+    and
+        App->>DevIn: esp_codec_dev_read(pcm_rx, len)
+    end
+    App->>DevOut: esp_codec_dev_close() / esp_codec_dev_delete()
+    App->>Codec: 先 audio_codec_delete_codec_if() 再删除 ctrl/gpio/data_if
+```
 
 ## 目录结构
 
@@ -129,10 +190,10 @@ flowchart TB
 | `include/` | 主公开 API：`esp_codec_dev.h`、类型定义、音量接口与默认配置（含 `audio_codec_cfg_t`、`audio_codec_new()`） |
 | `include/impl/` | 扩展接口：UAC 管理与 ADC 数据接口 |
 | `include/codec/` | Codec 驱动共享 helper（`audio_codec_adc_label.h`、`audio_codec_ctrl_ref.h`） |
-| `include/hw_proc/` | 硬件音频处理应用侧头文件（`esp_audio_hw_alc.h` 等） |
+| `include/hw_proc/` | 硬件音频处理应用侧头文件（`esp_audio_hw_alc.h`、`esp_audio_hw_drc.h`、`esp_audio_hw_eq.h`、`esp_audio_hw_line.h`、`esp_audio_hw_mute.h`、`esp_audio_hw_vad.h`） |
 | `interface/` | 控制、数据、GPIO、codec 基类接口、`esp_audio_hw_proc_if.h`，以及共享硬件子配置 `audio_codec_hw_cfg.h` |
 | `device/` | 各芯片驱动及 `device/include/` 配置头 |
-| `platform/` | ESP-IDF 平台绑定（I2C、I2S、GPIO、ADC、USB UAC） |
+| `platform/` | ESP-IDF 平台绑定（I2C、SPI、I2S、GPIO、ADC、USB UAC） |
 | `src/` | 主要实现、数据布局、软件音量与 hw_proc 派发 |
 | `docs/` | 升级指南、功能概览、数据布局、I2S 指南、FAQ |
 | `test_apps/` | Unity 测试应用 |
@@ -153,7 +214,7 @@ flowchart TB
 
 ## 快速开始
 
-环境要求：应用侧需先初始化 I2C 与 I2S。ESP-IDF 版本以 [idf_component.yml](idf_component.yml) 为准。
+环境要求：应用侧需先初始化 I2C 与 I2S。支持 ESP-IDF v5.4.4+、v5.5.3+、v6.0+（不包含 5.5.0～5.5.2，详见 [idf_component.yml](idf_component.yml)）。
 
 在 menuconfig 的 `Audio Codec Device Configuration` 中启用目标芯片（例如 `CONFIG_CODEC_ES8311_SUPPORT`）。完整板级初始化见 [boards/esp32s3/test_board.c](test_apps/codec_dev_test/main/boards/esp32s3/test_board.c)。更多板级示例与 Unity 测试见 [test_apps/codec_dev_test/](test_apps/codec_dev_test/)；USB UAC 测试见 [test_apps/codec_dev_uac_test/](test_apps/codec_dev_uac_test/)。
 
@@ -205,13 +266,13 @@ esp_codec_dev_cfg_t dev_cfg = {
 };
 esp_codec_dev_handle_t codec_dev = esp_codec_dev_new(&dev_cfg);
 
-esp_codec_dev_set_out_vol(codec_dev, 60);
 esp_codec_dev_sample_info_t fs = {
     .sample_rate = 48000,
     .channel = 2,
     .bits_per_sample = 16,
 };
 esp_codec_dev_open(codec_dev, &fs);
+esp_codec_dev_set_out_vol(codec_dev, 60);
 
 uint8_t data[256];
 esp_codec_dev_write(codec_dev, data, sizeof(data));
@@ -222,11 +283,11 @@ esp_codec_dev_close(codec_dev);
 esp_codec_dev_delete(codec_dev);
 ```
 
-5. 接口不再共享时释放总线与 codec 接口：`audio_codec_delete_codec_if()`、`audio_codec_delete_data_if()`、`audio_codec_delete_ctrl_if()`。
+5. 调用 `esp_codec_dev_delete()` 后按顺序释放接口（先释放 `codec_if`，再释放 `ctrl_if` / `gpio_if` / `data_if`）：`audio_codec_delete_codec_if()`、`audio_codec_delete_data_if()`、`audio_codec_delete_ctrl_if()`、`audio_codec_delete_gpio_if()`。
 
 ### 使用 ADC mic 与 dummy codec（无外部 codec 芯片）
 
-对于使用内部 ADC 麦克风、扬声器仅有 PA、无外部 codec 的板级设计：
+对于使用内部 ADC 麦克风、无外部软件配置 codec 的扬声器通路（如 I2S PDM TX 或内部 DAC，可选 PA 控制）：
 
 * 启用 `CONFIG_CODEC_DATA_ADC_SUPPORT` 时，使用 `audio_codec_new_adc_data()` 作为录音数据接口。
 * 使用 `dummy_codec_new()` 并配置 `pa_cfg`，将 PA 电源控制绑定到 codec 生命周期。
@@ -251,7 +312,7 @@ const audio_codec_if_t *dummy_if = dummy_codec_new(&dummy_cfg);
 #include "usb/usb_host.h"
 #include "esp_codec_dev_uac.h"
 
-// 1. 安装 USB Host（应用负责）
+// 1. 安装 USB Host 并运行事件处理任务（应用负责，需调用 usb_host_lib_handle_events()）
 usb_host_install(&(usb_host_config_t){ .intr_flags = ESP_INTR_FLAG_LEVEL1 });
 
 // 2. 安装 UAC 管理器并派生全双工设备
@@ -272,14 +333,14 @@ esp_codec_dev_uac_select_t sel = {
 };
 esp_codec_dev_handle_t uac_dev = esp_codec_dev_uac_new_dev(&sel);
 
-// 3. 按标准 API 播放与录音
-esp_codec_dev_set_out_vol(uac_dev, 60);
+// 3. 先打开流，再设置音量/增益并按标准 API 播放与录音
 esp_codec_dev_sample_info_t fs = {
     .sample_rate = 48000,
     .channel = 2,
     .bits_per_sample = 16,
 };
 esp_codec_dev_open(uac_dev, &fs);
+esp_codec_dev_set_out_vol(uac_dev, 60);
 
 uint8_t data[256];
 esp_codec_dev_write(uac_dev, data, sizeof(data));
@@ -319,10 +380,11 @@ const audio_codec_if_t *my_codec_new(my_codec_cfg_t *codec_cfg);
 
 ## 注意事项
 
-* I2C 总线需用 `i2c_new_master_bus()` 创建，并在 `audio_codec_i2c_cfg_t` 中传入 `bus_handle`。
+* I2C 总线需用 `i2c_new_master_bus()` 创建，并在 `audio_codec_i2c_cfg_t` 中传入 `bus_handle`。注意 `audio_codec_i2c_cfg_t.addr` 采用 **8-bit 地址**（含 R/W 位，与芯片头文件中的 `*_CODEC_DEFAULT_ADDR` 一致，如 ES8311 为 `0x30`），底层传给 `i2c_master` 时会使用 `addr >> 1`。
+* 当 `gpio_if != NULL` 时，未使用的 `pa_cfg.pa_pin` 与 `reset_cfg.reset_pin` 必须显式设为 `-1`（结构体零初始化为 `0` 时对应 GPIO0）。
 * I2S 模式（STD、TDM、PDM）由底层 I2S channel 决定，不要在 `esp_codec_dev_sample_info_t` 中传入 mode。
-* 读写或设置数据布局前需调用 `esp_codec_dev_open()`，`dev_type` 需与 codec 方向（IN、OUT、IN_OUT）一致。
-* 多麦板级使用 label 布局时，在初始化阶段设置 `adc_cfg.label`。
+* 读写、数据布局设置 API（`esp_codec_dev_set_data_layout*()`），以及 UAC / dummy 的音量控制均需在 `esp_codec_dev_open()` 之后调用。`dev_type` 需与 codec 方向（IN、OUT、IN_OUT）一致；播放与录音需独立格式或生命周期时可分别创建 `IN` 与 `OUT` 句柄。
+* 多麦板级使用 label 布局时，可在初始化阶段设置 `adc_cfg.label`（也可在输入关闭时通过 `esp_codec_dev_set_adc_label()` 更新）。
 * 各芯片驱动使用分组 `codec_cfg` 子配置，字段用法因芯片而异，见 [docs/features.md](docs/features.md)。
 * 不要在多个任务中并发调用同一 `audio_codec_data_if_t` 句柄。
 
@@ -330,7 +392,7 @@ const audio_codec_if_t *my_codec_new(my_codec_cfg_t *codec_cfg);
 
 | 能力 | 典型目标芯片 |
 | --- | --- |
-| I2S codec 通路 | ESP32、ESP32-S2、ESP32-S3、ESP32-C3、ESP32-C6、ESP32-P4 |
+| I2S codec 通路 | ESP32、ESP32-S2、ESP32-S3、ESP32-S31、ESP32-C3、ESP32-C6、ESP32-P4 |
 | 片上 ADC 数据接口 | 具备 `SOC_ADC_SUPPORTED` 且启用 `CONFIG_CODEC_DATA_ADC_SUPPORT` 的目标 |
 | USB UAC | ESP32-S2、ESP32-S3、ESP32-S31、ESP32-P4、ESP32-H4，需启用 `CONFIG_CODEC_UAC_SUPPORT` 并完成 USB Host 接线 |
 | ZL38063 固件库 | 仅 Xtensa 架构（RISC-V 架构芯片勿启用 `CONFIG_CODEC_ZL38063_SUPPORT`） |
@@ -341,7 +403,7 @@ const audio_codec_if_t *my_codec_new(my_codec_cfg_t *codec_cfg);
 
 **`esp_codec_dev_open()` 返回错误怎么办？**
 
-确认 menuconfig 已启用目标芯片、`dev_type` 与 codec 方向一致、I2C `bus_handle` 有效，且 I2S TX/RX handle 与播放或录音路径匹配。具体 log 原因见 [docs/FAQ.md](docs/FAQ.md)。
+确认 menuconfig 已启用目标芯片、`dev_type` 与 codec 方向一致、I2C `bus_handle` 与 8-bit `addr` 有效、`gpio_if != NULL` 时未使用的 `pa_pin`/`reset_pin` 已设为 `-1`，且 I2S TX/RX handle 与播放或录音路径匹配。具体 log 原因见 [docs/FAQ.md](docs/FAQ.md)。
 
 **如何设置内存中的 PCM 通道顺序？**
 
@@ -349,7 +411,7 @@ const audio_codec_if_t *my_codec_new(my_codec_cfg_t *codec_cfg);
 
 **多个 codec 设备能否共享同一 I2S 端口？**
 
-可以。分别创建 `audio_codec_data_if_t` 实例（同一端口可同时存在 RX-only 与 TX-only handle）。ES8311 与 ES8389 还对同一 I2C bus 上相同地址的控制 open/close 做去重。
+可以。分别创建 `audio_codec_data_if_t` 实例（同一端口可同时存在 RX-only 与 TX-only handle）。ES8311、ES8388 与 ES8389 还对同一 I2C bus 上相同地址的控制 open/close 做去重；在同一物理芯片上创建第二个实例（如单独的 ADC 句柄）时，请保持 `gpio_if = NULL` 且 `pa_cfg.pa_pin = -1`，避免初始化时将正在工作的 PA 置回禁用电平。
 
 更多主题（I2S 共享、播放异常、升级）：[docs/FAQ.md](docs/FAQ.md)。
 
